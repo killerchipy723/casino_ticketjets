@@ -127,7 +127,14 @@
                 <div class="modal-body text-start">
                     <div class="mb-3">
                         <label class="form-label">Nombre y Apellido del Titular</label>
-                        <input type="text" id="nombre" class="form-control bg-dark text-white border-secondary" placeholder="Ej: Juan Pérez" required>
+                        <input 
+                            type="text" 
+                            id="nombre" 
+                            class="form-control bg-dark text-white border-secondary" 
+                            placeholder="Ej: Juan Pérez" 
+                            oninput="this.value = this.value.toLowerCase().replace(/\b\w/g, letra => letra.toUpperCase())"
+                            required
+                        >
                     </div>
                     <div class="mb-3">
                         <label class="form-label">DNI</label>
