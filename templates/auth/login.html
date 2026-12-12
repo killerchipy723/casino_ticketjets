@@ -1,54 +1,209 @@
+
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Acceso - ANANA CLUB</title>
+
+    <!-- BOOTSTRAP -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/css/login.css">
+
+    <!-- BOOTSTRAP ICONS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <!-- GOOGLE FONTS -->
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+
+    <!-- CSS PROPIO -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+
 </head>
+
 <body>
 
-<div class="login-card text-center">
-    <!-- LOGO OFICIAL ANANA CLUB -->
-    <div class="mb-3">
-        <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}" 
-             alt="ANANA CLUB Logo" 
-             class="img-fluid" 
-        style="max-height: 110px; width: auto; object-fit: contain; filter: drop-shadow(0 0 10px rgba(212, 175, 55, 0.4));"
-    </div>
-    
-    <p class="text-light small mb-4" style="font-size: 0.8rem; letter-spacing: 2px;">ACCESO AL SISTEMA</p>
+    <!-- LUCES DE FONDO -->
+    <div class="light-beam beam-one"></div>
+    <div class="light-beam beam-two"></div>
+    <div class="light-beam beam-three"></div>
 
-    <!-- Alertas de error si las credenciales fallan -->
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-            {% for category, message in messages %}
-                <div class="alert alert-danger py-2 small mb-3" role="alert">
-                    {{ message }}
+    <!-- PARTÍCULAS AMBIENTALES -->
+    <div class="ambient-particles"></div>
+
+
+    <!-- CONTENEDOR PRINCIPAL -->
+    <main class="login-card text-center">
+
+        <!-- LOGO ANANA CLUB -->
+        <div class="logo-wrap">
+
+            <div class="logo-halo"></div>
+
+            <img
+                src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
+                alt="ANANA CLUB Logo"
+                class="logo-img"
+            >
+
+        </div>
+
+
+        <!-- TITULO -->
+        <div class="brand-subtitle">
+            <span class="subtitle-line"></span>
+            ACCESO AL SISTEMA
+            <span class="subtitle-line"></span>
+        </div>
+
+
+        <!-- MENSAJES FLASK -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% if messages %}
+
+                {% for category, message in messages %}
+
+                    <div class="alert alert-danger py-2 small mb-3 mt-3" role="alert">
+                        <i class="bi bi-exclamation-circle me-1"></i>
+                        {{ message }}
+                    </div>
+
+                {% endfor %}
+
+            {% endif %}
+
+        {% endwith %}
+
+
+        <!-- FORMULARIO -->
+        <form method="POST" action="/" autocomplete="on">
+
+            <!-- USUARIO -->
+            <div class="mb-3 text-start">
+
+                <label class="form-label">
+                    <i class="bi bi-person me-1"></i>
+                    Usuario
+                </label>
+
+                <input
+                    type="text"
+                    name="username"
+                    class="form-control"
+                    placeholder="Ingrese su usuario"
+                    required
+                    autofocus
+                    autocomplete="username"
+                >
+
+            </div>
+
+
+            <!-- CONTRASEÑA -->
+            <div class="mb-4 text-start">
+
+                <label class="form-label">
+                    <i class="bi bi-lock me-1"></i>
+                    Contraseña
+                </label>
+
+                <div class="input-group password-group">
+
+                    <input
+                        type="password"
+                        name="password"
+                        id="password"
+                        class="form-control"
+                        placeholder="••••••"
+                        required
+                        autocomplete="current-password"
+                    >
+
+                    <button
+                        class="btn btn-password-toggle"
+                        type="button"
+                        id="togglePassword"
+                        aria-label="Mostrar contraseña"
+                        title="Mostrar contraseña"
+                    >
+
+                        <i class="bi bi-eye" id="togglePasswordIcon"></i>
+
+                    </button>
+
                 </div>
-            {% endfor %}
-        {% endif %}
-    {% endwith %}
 
-    <form method="POST" action="/">
-        <div class="mb-3 text-start">
-            <label class="form-label small text-light">Usuario</label>
-            <input type="text" name="username" class="form-control" placeholder="Ingrese su usuario" required autofocus>
-        </div>
-        <div class="mb-4 text-start">
-            <label class="form-label small text-light">Contraseña</label>
-            <input type="password" name="password" class="form-control" placeholder="••••••" required>
-        </div>
-        <button type="submit" class="btn btn-gold w-100">Ingresar</button>
-    </form>
-    
-    <div class="mt-4">
-  
-    </div>
-</div>
+            </div>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+            <!-- BOTON INGRESAR -->
+            <button type="submit" class="btn btn-gold w-100">
+
+                <i class="bi bi-box-arrow-in-right me-2"></i>
+                INGRESAR
+
+            </button>
+
+        </form>
+
+
+        <!-- PIE -->
+        <div class="login-footer">
+
+            <span class="footer-line"></span>
+
+            <p>ANANA CLUB</p>
+
+            <small>SISTEMA DE GESTIÓN</small>
+
+        </div>
+
+    </main>
+
+
+    <!-- BOOTSTRAP JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+
+    <!-- MOSTRAR / OCULTAR CONTRASEÑA -->
+    <script>
+
+        document.addEventListener("DOMContentLoaded", function () {
+
+            const password = document.getElementById("password");
+            const toggle = document.getElementById("togglePassword");
+            const icon = document.getElementById("togglePasswordIcon");
+
+            if (password && toggle && icon) {
+
+                toggle.addEventListener("click", function () {
+
+                    const mostrar = password.type === "password";
+
+                    password.type = mostrar ? "text" : "password";
+
+                    icon.classList.toggle("bi-eye", !mostrar);
+                    icon.classList.toggle("bi-eye-slash", mostrar);
+
+                    toggle.setAttribute(
+                        "aria-label",
+                        mostrar ? "Ocultar contraseña" : "Mostrar contraseña"
+                    );
+
+                    toggle.setAttribute(
+                        "title",
+                        mostrar ? "Ocultar contraseña" : "Mostrar contraseña"
+                    );
+
+                });
+
+            }
+
+        });
+
+    </script>
+
 </body>
 </html>

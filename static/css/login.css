@@ -1,39 +1,928 @@
- body {
-            background-color: #08080c;
-            color: #fff;
-            font-family: 'Montserrat', sans-serif;
-            height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .login-card {
-            background: rgba(18, 18, 26, 0.95);
-            border: 1px solid #d4af37;
-            border-radius: 16px;
-            box-shadow: 0 0 30px rgba(212, 175, 55, 0.25);
-            width: 100%;
-            max-width: 380px;
-            padding: 30px;
-        }
-        .text-gold { color: #d4af37 !important; }
-        .btn-gold {
-            background: linear-gradient(45deg, #d4af37, #f9e076, #b38728);
-            border: none;
-            color: #000;
-            font-weight: 900;
-            text-transform: uppercase;
-            padding: 12px;
-            border-radius: 50px;
-            box-shadow: 0 0 15px rgba(212, 175, 55, 0.4);
-        }
-        .btn-gold:active { transform: scale(0.98); }
-        .form-control {
-            background-color: #08080c !important;
-            color: #fff !important;
-            border: 1px solid #d4af37 !important;
-            border-radius: 8px;
-        }
-        .form-control:focus {
-            box-shadow: 0 0 10px rgba(212, 175, 55, 0.5);
-        }
+
+/* =====================================================
+   ANANA CLUB
+   NIGHT CLUB PREMIUM LOGIN
+   ===================================================== */
+
+:root {
+    --gold: #d4af37;
+    --gold-light: #f9e076;
+    --gold-dark: #9b7623;
+
+    --black: #08080c;
+    --card: rgba(18, 18, 26, 0.96);
+
+    --gold-glow: rgba(212, 175, 55, 0.35);
+}
+
+
+/* =====================================================
+   CONFIGURACION GENERAL
+   ===================================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    min-height: 100%;
+}
+
+body {
+
+    min-height: 100vh;
+    min-height: 100svh;
+
+    margin: 0;
+    padding: 25px 15px;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    position: relative;
+    overflow-x: hidden;
+
+    background:
+        radial-gradient(ellipse at 50% 15%, #252016 0%, transparent 45%),
+        radial-gradient(ellipse at 10% 90%, #191321 0%, transparent 40%),
+        #08080c;
+
+    color: #ffffff;
+
+    font-family: 'Montserrat', sans-serif;
+}
+
+
+/* =====================================================
+   ILUMINACION AMBIENTAL
+   ===================================================== */
+
+body::before,
+body::after {
+
+    content: "";
+
+    position: fixed;
+
+    width: 400px;
+    height: 400px;
+
+    border-radius: 50%;
+
+    filter: blur(110px);
+
+    pointer-events: none;
+
+    z-index: 0;
+
+    animation: ambientLight 9s ease-in-out infinite alternate;
+}
+
+body::before {
+
+    background: rgba(212, 175, 55, 0.13);
+
+    top: -150px;
+    left: -150px;
+}
+
+body::after {
+
+    background: rgba(112, 55, 180, 0.12);
+
+    bottom: -160px;
+    right: -120px;
+
+    animation-delay: 3s;
+}
+
+
+@keyframes ambientLight {
+
+    from {
+        opacity: 0.35;
+        transform: scale(0.85);
+    }
+
+    to {
+        opacity: 0.9;
+        transform: scale(1.2);
+    }
+
+}
+
+
+/* =====================================================
+   REFLECTORES DE DISCOTECA
+   ===================================================== */
+
+.light-beam {
+
+    position: fixed;
+
+    top: -30%;
+    width: 220px;
+    height: 160%;
+
+    pointer-events: none;
+
+    z-index: 0;
+
+    opacity: 0.13;
+
+    filter: blur(35px);
+
+    transform-origin: top center;
+
+}
+
+.beam-one {
+
+    left: 10%;
+
+    background: linear-gradient(
+        180deg,
+        rgba(212, 175, 55, 0.45),
+        transparent 80%
+    );
+
+    transform: rotate(25deg);
+
+    animation: beamMoveOne 12s ease-in-out infinite alternate;
+}
+
+.beam-two {
+
+    right: 15%;
+
+    background: linear-gradient(
+        180deg,
+        rgba(150, 100, 220, 0.35),
+        transparent 80%
+    );
+
+    transform: rotate(-25deg);
+
+    animation: beamMoveTwo 15s ease-in-out infinite alternate;
+}
+
+.beam-three {
+
+    left: 45%;
+
+    width: 130px;
+
+    background: linear-gradient(
+        180deg,
+        rgba(255, 220, 120, 0.20),
+        transparent 75%
+    );
+
+    transform: rotate(-8deg);
+
+    animation: beamMoveThree 18s ease-in-out infinite alternate;
+}
+
+
+@keyframes beamMoveOne {
+
+    from {
+        transform: rotate(15deg);
+    }
+
+    to {
+        transform: rotate(38deg);
+    }
+
+}
+
+@keyframes beamMoveTwo {
+
+    from {
+        transform: rotate(-35deg);
+    }
+
+    to {
+        transform: rotate(-12deg);
+    }
+
+}
+
+@keyframes beamMoveThree {
+
+    from {
+        transform: rotate(-18deg);
+    }
+
+    to {
+        transform: rotate(15deg);
+    }
+
+}
+
+
+/* =====================================================
+   PARTÍCULAS AMBIENTALES
+   ===================================================== */
+
+.ambient-particles {
+
+    position: fixed;
+    inset: 0;
+
+    pointer-events: none;
+
+    z-index: 0;
+
+    opacity: 0.35;
+
+    background-image:
+        radial-gradient(circle, rgba(249, 224, 118, 0.8) 1px, transparent 1.5px),
+        radial-gradient(circle, rgba(212, 175, 55, 0.6) 1px, transparent 1.5px);
+
+    background-size: 120px 120px, 190px 190px;
+
+    background-position: 0 0, 55px 70px;
+
+    animation: particlesMove 30s linear infinite;
+}
+
+@keyframes particlesMove {
+
+    from {
+        background-position: 0 0, 55px 70px;
+    }
+
+    to {
+        background-position: 120px 240px, 245px 260px;
+    }
+
+}
+
+
+/* =====================================================
+   TARJETA PRINCIPAL
+   ===================================================== */
+
+.login-card {
+
+    position: relative;
+    z-index: 2;
+
+    width: 100%;
+    max-width: 390px;
+
+    padding: 32px;
+
+    background: var(--card);
+
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+
+    border: 1px solid rgba(212, 175, 55, 0.65);
+
+    border-radius: 20px;
+
+    box-shadow:
+
+        0 0 20px rgba(212, 175, 55, 0.12),
+
+        0 0 55px rgba(212, 175, 55, 0.10),
+
+        0 25px 70px rgba(0, 0, 0, 0.65);
+
+    animation: cardEntrance 1s ease-out both;
+
+}
+
+
+/* ENTRADA DE LA TARJETA */
+
+@keyframes cardEntrance {
+
+    from {
+
+        opacity: 0;
+
+        transform: translateY(35px) scale(0.96);
+
+    }
+
+    to {
+
+        opacity: 1;
+
+        transform: translateY(0) scale(1);
+
+    }
+
+}
+
+
+/* =====================================================
+   LOGO ANANA CLUB
+   ===================================================== */
+
+.logo-wrap {
+
+    position: relative;
+
+    display: inline-flex;
+
+    align-items: center;
+    justify-content: center;
+
+    margin: 5px auto 22px;
+
+    isolation: isolate;
+
+}
+
+
+/* HALO DORADO */
+
+.logo-halo {
+
+    position: absolute;
+
+    width: 170%;
+    height: 160%;
+
+    background: radial-gradient(
+
+        ellipse,
+
+        rgba(212, 175, 55, 0.32) 0%,
+
+        rgba(212, 175, 55, 0.14) 40%,
+
+        transparent 75%
+
+    );
+
+    filter: blur(22px);
+
+    z-index: -1;
+
+    animation: logoGlow 3s ease-in-out infinite alternate;
+
+}
+
+
+/* LOGO */
+
+.logo-img {
+
+    display: block;
+
+    max-height: 110px;
+
+    width: auto;
+
+    max-width: 100%;
+
+    object-fit: contain;
+
+    filter: drop-shadow(
+        0 0 9px rgba(212, 175, 55, 0.45)
+    );
+
+    animation: logoFloat 4s ease-in-out infinite;
+
+}
+
+
+/* ILUMINACION DEL LOGO */
+
+@keyframes logoGlow {
+
+    from {
+
+        opacity: 0.45;
+
+        transform: scale(0.85);
+
+    }
+
+    to {
+
+        opacity: 1;
+
+        transform: scale(1.15);
+
+    }
+
+}
+
+
+/* MOVIMIENTO SUAVE */
+
+@keyframes logoFloat {
+
+    0%, 100% {
+
+        transform: translateY(0);
+
+    }
+
+    50% {
+
+        transform: translateY(-5px);
+
+    }
+
+}
+
+
+/* =====================================================
+   SUBTITULO
+   ===================================================== */
+
+.brand-subtitle {
+
+    display: flex;
+
+    align-items: center;
+    justify-content: center;
+
+    gap: 12px;
+
+    color: var(--gold-light);
+
+    font-size: 0.76rem;
+
+    font-weight: 700;
+
+    letter-spacing: 2px;
+
+    margin-bottom: 30px;
+
+}
+
+.subtitle-line {
+
+    display: block;
+
+    height: 1px;
+
+    width: 35px;
+
+    background: linear-gradient(
+        90deg,
+        transparent,
+        var(--gold)
+    );
+
+}
+
+.subtitle-line:last-child {
+
+    transform: rotate(180deg);
+
+}
+
+
+/* =====================================================
+   ETIQUETAS
+   ===================================================== */
+
+.form-label {
+
+    color: #f0e8d0;
+
+    font-size: 0.82rem;
+
+    font-weight: 600;
+
+    margin-bottom: 8px;
+
+}
+
+.form-label i {
+
+    color: var(--gold);
+
+}
+
+
+/* =====================================================
+   INPUTS
+   ===================================================== */
+
+.form-control {
+
+    background-color: #08080c !important;
+
+    color: #ffffff !important;
+
+    border: 1px solid rgba(212, 175, 55, 0.65) !important;
+
+    border-radius: 8px;
+
+    padding: 12px 13px;
+
+    font-size: 0.9rem;
+
+    transition: all 0.3s ease;
+
+}
+
+.form-control::placeholder {
+
+    color: #777777 !important;
+
+}
+
+.form-control:focus {
+
+    border-color: var(--gold-light) !important;
+
+    box-shadow:
+
+        0 0 0 3px rgba(212, 175, 55, 0.10),
+
+        0 0 15px rgba(212, 175, 55, 0.25) !important;
+
+}
+
+
+/* =====================================================
+   CONTRASEÑA
+   ===================================================== */
+
+.password-group .form-control {
+
+    border-right: 0 !important;
+
+}
+
+.btn-password-toggle {
+
+    background: #08080c;
+
+    border: 1px solid rgba(212, 175, 55, 0.65);
+
+    border-left: 0;
+
+    color: var(--gold);
+
+    padding: 0 16px;
+
+    transition: all 0.3s ease;
+
+}
+
+.btn-password-toggle:hover {
+
+    background: #201b10;
+
+    color: var(--gold-light);
+
+}
+
+.btn-password-toggle:focus {
+
+    box-shadow: none;
+
+}
+
+.btn-password-toggle i {
+
+    font-size: 1.2rem;
+
+}
+
+
+/* =====================================================
+   BOTON INGRESAR
+   ===================================================== */
+
+.btn-gold {
+
+    background: linear-gradient(
+
+        45deg,
+
+        var(--gold-dark),
+
+        var(--gold-light),
+
+        var(--gold)
+
+    );
+
+    background-size: 200% 200%;
+
+    border: none;
+
+    color: #000000;
+
+    font-weight: 900;
+
+    text-transform: uppercase;
+
+    letter-spacing: 1px;
+
+    padding: 13px;
+
+    border-radius: 50px;
+
+    box-shadow:
+
+        0 0 15px rgba(212, 175, 55, 0.35);
+
+    transition: all 0.3s ease;
+
+}
+
+.btn-gold:hover {
+
+    background-position: 100% 50%;
+
+    color: #000000;
+
+    transform: translateY(-2px);
+
+    box-shadow:
+
+        0 0 20px rgba(212, 175, 55, 0.55),
+
+        0 0 35px rgba(212, 175, 55, 0.20);
+
+}
+
+.btn-gold:active {
+
+    transform: scale(0.98);
+
+}
+
+
+/* =====================================================
+   ALERTAS FLASK
+   ===================================================== */
+
+.alert {
+
+    border-radius: 9px;
+
+    font-size: 0.82rem;
+
+}
+
+
+/* =====================================================
+   PIE DE PAGINA
+   ===================================================== */
+
+.login-footer {
+
+    margin-top: 30px;
+
+    display: flex;
+
+    flex-direction: column;
+
+    align-items: center;
+
+}
+
+.footer-line {
+
+    display: block;
+
+    width: 55px;
+
+    height: 1px;
+
+    background: linear-gradient(
+
+        90deg,
+
+        transparent,
+
+        var(--gold),
+
+        transparent
+
+    );
+
+    margin-bottom: 13px;
+
+}
+
+.login-footer p {
+
+    color: var(--gold);
+
+    font-weight: 900;
+
+    font-size: 0.75rem;
+
+    letter-spacing: 3px;
+
+    margin-bottom: 4px;
+
+}
+
+.login-footer small {
+
+    color: #777;
+
+    font-size: 0.62rem;
+
+    letter-spacing: 2px;
+
+}
+
+
+/* =====================================================
+   RESPONSIVE - TABLETS Y CELULARES
+   ===================================================== */
+
+@media (max-width: 576px) {
+
+    body {
+
+        padding: 18px 14px;
+
+    }
+
+    .login-card {
+
+        max-width: 100%;
+
+        padding: 27px 22px;
+
+        border-radius: 17px;
+
+    }
+
+    .logo-img {
+
+        max-height: 95px;
+
+    }
+
+    .logo-wrap {
+
+        margin-bottom: 18px;
+
+    }
+
+    .brand-subtitle {
+
+        font-size: 0.70rem;
+
+        letter-spacing: 1.5px;
+
+        gap: 8px;
+
+        margin-bottom: 25px;
+
+    }
+
+    .subtitle-line {
+
+        width: 23px;
+
+    }
+
+    .form-control {
+
+        font-size: 16px;
+
+        padding: 12px;
+
+    }
+
+    .btn-gold {
+
+        padding: 14px;
+
+        font-size: 0.95rem;
+
+    }
+
+    body::before,
+    body::after {
+
+        width: 230px;
+
+        height: 230px;
+
+        filter: blur(75px);
+
+    }
+
+    .light-beam {
+
+        opacity: 0.07;
+
+    }
+
+}
+
+
+/* =====================================================
+   CELULARES PEQUEÑOS
+   ===================================================== */
+
+@media (max-width: 360px) {
+
+    .login-card {
+
+        padding: 22px 17px;
+
+    }
+
+    .logo-img {
+
+        max-height: 80px;
+
+    }
+
+    .brand-subtitle {
+
+        font-size: 0.65rem;
+
+    }
+
+}
+
+
+/* =====================================================
+   PANTALLAS DE POCA ALTURA
+   ===================================================== */
+
+@media (max-height: 650px) {
+
+    body {
+
+        align-items: flex-start;
+
+        padding-top: 15px;
+
+        padding-bottom: 15px;
+
+    }
+
+    .login-card {
+
+        padding-top: 20px;
+
+        padding-bottom: 20px;
+
+    }
+
+    .logo-wrap {
+
+        margin-top: 0;
+
+        margin-bottom: 10px;
+
+    }
+
+    .logo-img {
+
+        max-height: 75px;
+
+    }
+
+    .brand-subtitle {
+
+        margin-bottom: 18px;
+
+    }
+
+    .login-footer {
+
+        margin-top: 18px;
+
+    }
+
+}
+
+
+/* =====================================================
+   ACCESIBILIDAD
+   ===================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before,
+    *::after {
+
+        animation-duration: 0.01ms !important;
+
+        animation-iteration-count: 1 !important;
+
+        transition-duration: 0.01ms !important;
+
+        scroll-behavior: auto !important;
+
+    }
+
+}
