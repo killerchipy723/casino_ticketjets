@@ -633,18 +633,99 @@ def registrar_rutas(app):
     @app.route('/admin/dashboard')
     @login_required(roles=['admin', 'supervisor'])
     def admin_dashboard():
-        evento_id_filtro = request.args.get('evento_id', type=int)
+        evento_param = (request.args.get('evento_id') or '').strip()
         eventos = Evento.query.order_by(Evento.fecha_inicio.desc()).all()
         evento_activo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
 
-        if evento_id_filtro:
-            tickets = TicketQR.query.filter_by(evento_id=evento_id_filtro).order_by(TicketQR.fecha_creacion.desc()).all()
+        if evento_param == 'todos':
+            evento_id_filtro = 'todos'
+            tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
+        elif evento_param.isdigit():
+            evento_id_filtro = int(evento_param)
+            tickets = (
+                TicketQR.query
+                .filter_by(evento_id=evento_id_filtro)
+                .order_by(TicketQR.fecha_creacion.desc())
+                .all()
+            )
         elif evento_activo:
-            tickets = TicketQR.query.filter_by(evento_id=evento_activo.id).order_by(TicketQR.fecha_creacion.desc()).all()
+            evento_id_filtro = evento_activo.id
+            tickets = (
+                TicketQR.query
+                .filter_by(evento_id=evento_activo.id)
+                .order_by(TicketQR.fecha_creacion.desc())
+                .all()
+            )
         else:
+            evento_id_filtro = None
             tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
 
         vendedores = Usuario.query.filter(Usuario.rol != 'admin').all()
+
+        # Resumen detallado de pases y estados por RRPP
+        resumen_map = {}
+        totales_rrpp = {
+            'tickets_total': 0,
+            'personas_emitidas': 0,
+            'personas_ingresadas': 0,
+            'pendientes': 0,
+            'canjeados': 0,
+            'parciales': 0,
+            'vencidos': 0,
+            'anulados': 0,
+        }
+
+        for t in tickets:
+            vid = t.vendedor_id
+            if vid not in resumen_map:
+                resumen_map[vid] = {
+                    'vendedor_id': vid,
+                    'nombre': t.vendedor.nombre_completo if t.vendedor else 'Sin asignar',
+                    'username': t.vendedor.username if t.vendedor else '-',
+                    'tickets_total': 0,
+                    'personas_emitidas': 0,
+                    'personas_ingresadas': 0,
+                    'pendientes': 0,
+                    'canjeados': 0,
+                    'parciales': 0,
+                    'vencidos': 0,
+                    'anulados': 0,
+                }
+
+            item = resumen_map[vid]
+            emitidas = t.total_entradas or 0
+            ingresadas = t.entradas_usadas or 0
+
+            item['tickets_total'] += 1
+            item['personas_emitidas'] += emitidas
+            item['personas_ingresadas'] += ingresadas
+
+            totales_rrpp['tickets_total'] += 1
+            totales_rrpp['personas_emitidas'] += emitidas
+            totales_rrpp['personas_ingresadas'] += ingresadas
+
+            estado = (t.estado or 'pendiente').strip().lower()
+            if estado == 'pendiente':
+                item['pendientes'] += 1
+                totales_rrpp['pendientes'] += 1
+            elif estado == 'canjeado':
+                item['canjeados'] += 1
+                totales_rrpp['canjeados'] += 1
+            elif estado == 'parcial':
+                item['parciales'] += 1
+                totales_rrpp['parciales'] += 1
+            elif estado == 'vencido':
+                item['vencidos'] += 1
+                totales_rrpp['vencidos'] += 1
+            elif estado == 'anulado':
+                item['anulados'] += 1
+                totales_rrpp['anulados'] += 1
+
+        resumen_rrpp = sorted(
+            resumen_map.values(),
+            key=lambda x: (x['personas_ingresadas'], x['tickets_total']),
+            reverse=True
+        )
 
         return render_template(
             'admin/dashboard_rrpp.html',
@@ -652,7 +733,9 @@ def registrar_rutas(app):
             vendedores=vendedores,
             eventos=eventos,
             evento_activo=evento_activo,
-            evento_id_filtro=evento_id_filtro
+            evento_id_filtro=evento_id_filtro,
+            resumen_rrpp=resumen_rrpp,
+            totales_rrpp=totales_rrpp
         )
 
     @app.route('/supervisor')

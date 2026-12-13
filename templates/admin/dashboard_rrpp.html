@@ -33,9 +33,9 @@
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a href="/admin/escaneo" class="btn btn-warning btn-sm fw-bold">📷 Escáner QR</a>
-            <button class="btn btn-gold btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoPaseCortesia">🎟️ Emitir Cortesía VIP</button>
-            <button class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoEvento">🎉 Crear Evento</button>
-            <button class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoUsuario">➕ Crear Usuario</button>
+            <button type="button" class="btn btn-gold btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoPaseCortesia">🎟️ Emitir Cortesía VIP</button>
+            <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoEvento">🎉 Crear Evento</button>
+            <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoUsuario">➕ Crear Usuario</button>
             <a href="/logout" class="btn btn-outline-danger btn-sm">Salir</a>
         </div>
     </div>
@@ -72,7 +72,7 @@
                 {% endif %}
             </div>
             <div>
-                <button class="btn btn-outline-warning btn-sm text-white fw-bold" data-bs-toggle="modal" data-bs-target="#modalListaEventos">
+                <button type="button" class="btn btn-outline-warning btn-sm text-white fw-bold" data-bs-toggle="modal" data-bs-target="#modalListaEventos">
                     📅 Cambiar / Ver Eventos
                 </button>
             </div>
@@ -118,12 +118,10 @@
                                     <button type="button" class="btn btn-warning btn-sm py-0 px-2" data-bs-toggle="modal" data-bs-target="#modalEditarUsuario{{ v.id }}" title="Editar Usuario">✏️</button>
                                     
                                     {% if v.activo %}
-                                        <!-- SI ESTÁ ACTIVO: INHABILITAR VENDEDOR Y ANULAR SUS PASES -->
                                         <form action="{{ url_for('anular_pases_vendedor', vendedor_id=v.id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Estás seguro de inhabilitar a este vendedor y anular TODOS sus pases del evento actual?');">
                                             <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" title="Inhabilitar y Anular Pases">🚫 Bloquear</button>
                                         </form>
                                     {% else %}
-                                        <!-- SI ESTÁ INHABILITADO: REACTIVAR CUENTA -->
                                         <form action="{{ url_for('reactivar_vendedor', vendedor_id=v.id) }}" method="POST" class="d-inline">
                                             <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" title="Reactivar Vendedor">✅ Reactivar</button>
                                         </form>
@@ -144,6 +142,96 @@
         </div>
     </div>
 
+    <!-- RESUMEN DETALLADO DE PASES POR RRPP -->
+    <div class="card card-casino p-3 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2 cursor-pointer flex-grow-1" data-bs-toggle="collapse" data-bs-target="#collapseResumenRRPP" aria-expanded="false" aria-controls="collapseResumenRRPP">
+                <h5 class="text-gold mb-0">📊 Resumen de Pases por RRPP</h5>
+                <button type="button" class="btn btn-sm btn-outline-warning fw-bold ms-auto">Desplegar / Ocultar</button>
+            </div>
+
+            <form method="GET" action="/admin/dashboard" class="d-flex gap-2">
+                <select name="evento_id" class="form-select form-select-sm bg-dark text-white border-warning" onchange="this.form.submit()">
+                    <option value="">-- Filtrar por Evento --</option>
+                    <option value="todos" {% if evento_id_filtro == 'todos' %}selected{% endif %}>Todos los eventos</option>
+                    {% for ev in eventos %}
+                        <option value="{{ ev.id }}" {% if evento_id_filtro == ev.id or (not evento_id_filtro and evento_activo and evento_activo.id == ev.id) %}selected{% endif %}>
+                            {{ ev.nombre }} {% if ev.es_evento_actual %}(ACTUAL){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+
+        <div class="collapse" id="collapseResumenRRPP">
+            <div class="table-responsive">
+                <table class="table table-dark table-striped table-hover table-sm align-middle mb-0 text-center">
+                    <thead>
+                        <tr>
+                            <th class="text-start">RRPP / Emisor</th>
+                            <th>Emitidos</th>
+                            <th>Personas (Ing. / Tot.)</th>
+                            <th class="text-success">Canjeados</th>
+                            <th class="text-warning">Parciales</th>
+                            <th class="text-secondary">Pendientes</th>
+                            <th class="text-danger">Vencidos</th>
+                            <th class="text-danger">Anulados</th>
+                            <th>Efectividad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in resumen_rrpp %}
+                        {% set pct = ((r.personas_ingresadas / r.personas_emitidas) * 100) | round(0) | int if r.personas_emitidas > 0 else 0 %}
+                        <tr>
+                            <td class="text-start">
+                                <strong class="text-gold d-block">{{ r.nombre }}</strong>
+                                <small class="text-white-50">@{{ r.username }}</small>
+                            </td>
+                            <td><span class="badge bg-dark border border-warning text-gold">{{ r.tickets_total }}</span></td>
+                            <td>
+                                <strong class="text-light">{{ r.personas_ingresadas }}</strong>
+                                <span class="text-white-50">/ {{ r.personas_emitidas }}</span>
+                            </td>
+                            <td><span class="badge bg-success">{{ r.canjeados }}</span></td>
+                            <td><span class="badge bg-warning text-dark">{{ r.parciales }}</span></td>
+                            <td><span class="badge bg-secondary">{{ r.pendientes }}</span></td>
+                            <td><span class="badge bg-danger">{{ r.vencidos }}</span></td>
+                            <td><span class="badge bg-dark border border-danger text-danger">{{ r.anulados }}</span></td>
+                            <td>
+                                <span class="badge {% if pct >= 70 %}bg-success{% elif pct >= 40 %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                                    {{ pct }}%
+                                </span>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="9" class="text-center text-white py-3">
+                                No hay pases emitidos por RRPP para el evento seleccionado.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    {% if resumen_rrpp %}
+                    <tfoot>
+                        {% set pct_total = ((totales_rrpp.personas_ingresadas / totales_rrpp.personas_emitidas) * 100) | round(0) | int if totales_rrpp.personas_emitidas > 0 else 0 %}
+                        <tr class="table-active border-top border-warning fw-bold">
+                            <td class="text-start text-gold">TOTAL GENERAL</td>
+                            <td class="text-gold">{{ totales_rrpp.tickets_total }}</td>
+                            <td>{{ totales_rrpp.personas_ingresadas }} / {{ totales_rrpp.personas_emitidas }}</td>
+                            <td class="text-success">{{ totales_rrpp.canjeados }}</td>
+                            <td class="text-warning">{{ totales_rrpp.parciales }}</td>
+                            <td class="text-secondary">{{ totales_rrpp.pendientes }}</td>
+                            <td class="text-danger">{{ totales_rrpp.vencidos }}</td>
+                            <td class="text-danger">{{ totales_rrpp.anulados }}</td>
+                            <td class="text-gold">{{ pct_total }}%</td>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+    </div>
+
     <!-- TABLA GLOBAL DE PASES CON FILTRO DE EVENTO (COLAPSABLE POR DEFECTO) -->
     <div class="card card-casino p-3">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -155,6 +243,7 @@
             <form method="GET" action="/admin/dashboard" class="d-flex gap-2">
                 <select name="evento_id" class="form-select form-select-sm bg-dark text-white border-warning" onchange="this.form.submit()">
                     <option value="">-- Filtrar por Evento --</option>
+                    <option value="todos" {% if evento_id_filtro == 'todos' %}selected{% endif %}>Todos los eventos</option>
                     {% for ev in eventos %}
                         <option value="{{ ev.id }}" {% if evento_id_filtro == ev.id or (not evento_id_filtro and evento_activo and evento_activo.id == ev.id) %}selected{% endif %}>
                             {{ ev.nombre }} {% if ev.es_evento_actual %}(ACTUAL){% endif %}
