@@ -12,20 +12,84 @@
         .text-gold { color: #d4af37 !important; }
         .btn-gold { background: linear-gradient(45deg, #d4af37, #f9e076, #b38728); color: #000; font-weight: bold; border: none; }
         .btn-gold:hover { background: #f9e076; }
+
+        /* Modo tarjeta en celulares para evitar scroll horizontal incómodo */
+        @media (max-width: 767.98px) {
+            .tabla-fidelizacion thead {
+                display: none;
+            }
+            .tabla-fidelizacion,
+            .tabla-fidelizacion tbody,
+            .tabla-fidelizacion tr,
+            .tabla-fidelizacion td {
+                display: block;
+                width: 100%;
+            }
+            .tabla-fidelizacion tr {
+                background-color: #161622 !important;
+                border: 1px solid rgba(212, 175, 55, 0.35);
+                border-radius: 10px;
+                margin-bottom: 0.9rem;
+                padding: 0.65rem 0.85rem;
+            }
+            .tabla-fidelizacion td {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 0.75rem;
+                padding: 0.45rem 0 !important;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+                text-align: right;
+            }
+            .tabla-fidelizacion td::before {
+                content: attr(data-label);
+                font-size: 0.72rem;
+                font-weight: 700;
+                text-transform: uppercase;
+                color: #d4af37;
+                text-align: left;
+                flex-shrink: 0;
+            }
+            .tabla-fidelizacion td.td-socio {
+                display: block;
+                text-align: left;
+                border-bottom: 1px solid rgba(212, 175, 55, 0.25) !important;
+                padding-bottom: 0.6rem !important;
+            }
+            .tabla-fidelizacion td.td-socio::before {
+                display: none;
+            }
+            .tabla-fidelizacion td:last-child {
+                border-bottom: none !important;
+                padding-top: 0.65rem !important;
+                justify-content: stretch;
+            }
+            .tabla-fidelizacion td:last-child::before {
+                display: none;
+            }
+            .tabla-fidelizacion td:last-child .acciones-socio {
+                width: 100%;
+                justify-content: stretch !important;
+            }
+            .tabla-fidelizacion td:last-child .acciones-socio > * {
+                flex: 1 1 calc(50% - 0.25rem);
+                text-align: center;
+            }
+        }
     </style>
 </head>
 <body>
 
-<div class="container-fluid py-4 px-md-5">
+<div class="container-fluid py-3 py-md-4 px-3 px-md-5">
 
     <!-- ENCABEZADO -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 card-casino p-3">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-4 card-casino p-3">
         <div>
             <h4 class="text-gold fw-bold mb-0">💎 Fidelización y Pasaporte VIP</h4>
             <small class="text-white">Listado de socios registrados, descarga de QRs y reenvío de correos</small>
         </div>
-        <div class="d-flex gap-2">
-            <a href="/admin/dashboard" class="btn btn-outline-warning btn-sm">← Volver al Dashboard</a>
+        <div class="d-flex gap-2 w-100 w-sm-auto justify-content-end">
+            <a href="/admin/dashboard" class="btn btn-outline-warning btn-sm w-100 w-sm-auto">← Volver al Dashboard</a>
         </div>
     </div>
 
@@ -41,28 +105,28 @@
     {% endwith %}
 
     <!-- MÉTRICAS RÁPIDAS -->
-    <div class="row g-3 mb-4">
+    <div class="row g-2 g-md-3 mb-4">
         <div class="col-6 col-md-3">
-            <div class="card card-casino p-3">
-                <div class="small text-white text-uppercase">Socios Registrados</div>
+            <div class="card card-casino p-3 h-100">
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Socios Registrados</div>
                 <div class="fs-3 fw-bold text-gold">{{ totales.clientes }}</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card card-casino p-3">
-                <div class="small text-white text-uppercase">Puntos Acumulados</div>
+            <div class="card card-casino p-3 h-100">
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Puntos Acumulados</div>
                 <div class="fs-3 fw-bold text-info">{{ totales.puntos }}</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card card-casino p-3">
-                <div class="small text-white text-uppercase">Beneficios Disponibles</div>
+            <div class="card card-casino p-3 h-100">
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Beneficios Disponibles</div>
                 <div class="fs-3 fw-bold text-warning">{{ totales.beneficios_disp }}</div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card card-casino p-3">
-                <div class="small text-white text-uppercase">Beneficios Canjeados</div>
+            <div class="card card-casino p-3 h-100">
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Beneficios Canjeados</div>
                 <div class="fs-3 fw-bold text-success">{{ totales.beneficios_canj }}</div>
             </div>
         </div>
@@ -71,22 +135,22 @@
     <!-- BUSCADOR -->
     <div class="card card-casino p-3 mb-4">
         <form method="GET" action="{{ url_for('admin_fidelizacion') }}" class="row g-2 align-items-center">
-            <div class="col-12 col-md-9">
+            <div class="col-12 col-md-8 col-lg-9">
                 <input type="text" name="q" value="{{ q }}" class="form-control bg-dark text-white border-secondary" placeholder="Buscar por Nombre, DNI, Email, WhatsApp o Código ANANA-VIP..." />
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-6 col-md-2 col-lg-2">
                 <button type="submit" class="btn btn-gold w-100">Buscar</button>
             </div>
-            <div class="col-6 col-md-1">
+            <div class="col-6 col-md-2 col-lg-1">
                 <a href="{{ url_for('admin_fidelizacion') }}" class="btn btn-outline-secondary w-100">Limpiar</a>
             </div>
         </form>
     </div>
 
     <!-- TABLA DE CLIENTES -->
-    <div class="card card-casino p-0">
+    <div class="card card-casino p-2 p-md-0">
         <div class="table-responsive">
-            <table class="table table-dark table-striped table-hover align-middle mb-0">
+            <table class="table table-dark table-striped table-hover align-middle mb-0 tabla-fidelizacion">
                 <thead>
                     <tr>
                         <th class="ps-3">Socio</th>
@@ -101,33 +165,37 @@
                 <tbody>
                     {% for c in clientes %}
                     <tr>
-                        <td class="ps-3">
+                        <td class="ps-md-3 td-socio" data-label="Socio">
                             <strong class="text-gold d-block">{{ c.nombre_completo }}</strong>
                             <small class="text-white-50">Alta: {{ c.fecha_registro.strftime('%d/%m/%Y') if c.fecha_registro else '-' }}</small>
                         </td>
-                        <td>
-                            <div>{{ c.dni }}</div>
-                            <small class="text-white-50">{{ c.fecha_nacimiento.strftime('%d/%m/%Y') if c.fecha_nacimiento else '-' }}</small>
+                        <td data-label="DNI / Nac.">
+                            <div class="text-end text-md-start">
+                                <div>{{ c.dni }}</div>
+                                <small class="text-white-50">{{ c.fecha_nacimiento.strftime('%d/%m/%Y') if c.fecha_nacimiento else '-' }}</small>
+                            </div>
                         </td>
-                        <td>
-                            <div class="small">{{ c.email }}</div>
-                            <small class="text-info">{{ c.telefono_whatsapp }}</small>
+                        <td data-label="Contacto">
+                            <div class="text-end text-md-start">
+                                <div class="small text-break">{{ c.email }}</div>
+                                <small class="text-info">{{ c.telefono_whatsapp }}</small>
+                            </div>
                         </td>
-                        <td>
-                            <span class="badge bg-dark border border-warning text-gold font-monospace">{{ c.codigo_membresia }}</span>
+                        <td data-label="Membresía">
+                            <span class="badge bg-dark border border-warning text-gold font-monospace text-break">{{ c.codigo_membresia }}</span>
                         </td>
-                        <td class="text-center">
+                        <td class="text-md-center" data-label="Puntos">
                             <span class="badge bg-info text-dark fs-6">{{ c.puntos or 0 }} pts</span>
                         </td>
-                        <td>
+                        <td data-label="Beneficios">
                             {% if c.beneficios %}
                                 <span class="badge bg-secondary">{{ c.beneficios | length }} cargados</span>
                             {% else %}
                                 <small class="text-white-50">Sin beneficios</small>
                             {% endif %}
                         </td>
-                        <td class="text-end pe-3">
-                            <div class="d-flex justify-content-end gap-1 flex-wrap">
+                        <td class="text-md-end pe-md-3" data-label="Acciones">
+                            <div class="d-flex justify-content-end gap-1 flex-wrap acciones-socio">
                                 <a href="{{ url_for('descargar_qr_fidelizacion', codigo=c.codigo_membresia) }}" class="btn btn-gold btn-sm" title="Descargar PNG del QR de Membresía">
                                     ⬇ QR Socio
                                 </a>
@@ -139,8 +207,8 @@
                                 <a href="{{ url_for('ver_tarjeta_fidelizacion', dni=c.dni) }}" target="_blank" class="btn btn-outline-info btn-sm" title="Abrir Tarjeta Digital">
                                     🪪 Tarjeta
                                 </a>
-                                <form action="{{ url_for('reenviar_correo_fidelizacion', cliente_id=c.id) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Reenviar el correo de bienvenida con QR a {{ c.email }}?');">
-                                    <button type="submit" class="btn btn-outline-light btn-sm" title="Reenviar Mail con QR">
+                                <form action="{{ url_for('reenviar_correo_fidelizacion', cliente_id=c.id) }}" method="POST" class="d-inline m-0" onsubmit="return confirm('¿Reenviar el correo de bienvenida con QR a {{ c.email }}?');">
+                                    <button type="submit" class="btn btn-outline-light btn-sm w-100" title="Reenviar Mail con QR">
                                         ✉️ Mail
                                     </button>
                                 </form>
@@ -160,7 +228,7 @@
                                 <div class="modal-body">
                                     <ul class="list-group list-group-flush">
                                         {% for b in c.beneficios %}
-                                        <li class="list-group-item bg-dark text-white d-flex justify-content-between align-items-center border-secondary">
+                                        <li class="list-group-item bg-dark text-white d-flex justify-content-between align-items-center gap-2 border-secondary">
                                             <div>
                                                 <strong class="d-block">{{ b.titulo }}</strong>
                                                 <code class="text-gold">{{ b.codigo_beneficio }}</code>
@@ -168,7 +236,7 @@
                                                     {{ b.estado | upper }}
                                                 </span>
                                             </div>
-                                            <a href="{{ url_for('descargar_qr_fidelizacion', codigo=b.codigo_beneficio) }}" class="btn btn-outline-warning btn-sm">
+                                            <a href="{{ url_for('descargar_qr_fidelizacion', codigo=b.codigo_beneficio) }}" class="btn btn-outline-warning btn-sm flex-shrink-0">
                                                 ⬇ QR
                                             </a>
                                         </li>
@@ -181,7 +249,7 @@
                     {% endif %}
                     {% else %}
                     <tr>
-                        <td colspan="7" class="text-center py-4 text-white">No hay socios registrados.</td>
+                        <td colspan="7" class="text-center py-4 text-white td-socio">No hay socios registrados.</td>
                     </tr>
                     {% endfor %}
                 </tbody>
