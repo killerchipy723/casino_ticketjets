@@ -1,4 +1,4 @@
-from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app
+from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app,abort
 from extensions import db, mail
 from models import Evento, Cliente, Premio, Ganador, Usuario, TicketQR, HistorialCanje, BeneficioPasaporte, InvitadoCumpleanios, CumpleanosConfig, CumpleanosRegistro, CumpleanosAmigo
 from datetime import datetime, timedelta
@@ -968,6 +968,88 @@ def registrar_rutas(app):
             evento_actual=evento_actual,
             es_mes_cumple=es_mes_cumple
         )
+
+    # --- 3. DASHBOARD ADMIN DE FIDELIZACIÓN ---
+    @app.route('/admin/fidelizacion')
+    @login_required(roles=['admin', 'supervisor'])
+    def admin_fidelizacion():
+        q = (request.args.get('q') or '').strip()
+
+        query = Cliente.query
+        if q:
+            fmt = f"%{q}%"
+            query = query.filter(
+                db.or_(
+                    Cliente.nombre_completo.ilike(fmt),
+                    Cliente.dni.ilike(fmt),
+                    Cliente.email.ilike(fmt),
+                    Cliente.codigo_membresia.ilike(fmt),
+                    Cliente.telefono_whatsapp.ilike(fmt)
+                )
+            )
+
+        clientes = query.order_by(Cliente.fecha_registro.desc()).all()
+
+        totales = {
+            'clientes': len(clientes),
+            'puntos': sum((c.puntos or 0) for c in clientes),
+            'beneficios_disp': sum(
+                1 for c in clientes for b in c.beneficios if b.estado == 'disponible'
+            ),
+            'beneficios_canj': sum(
+                1 for c in clientes for b in c.beneficios if b.estado == 'canjeado'
+            )
+        }
+
+        return render_template(
+            'admin/fidelizacion.html',
+            clientes=clientes,
+            totales=totales,
+            q=q
+        )
+
+    # --- 4. DESCARGA DE QR (MEMBRESÍA O BENEFICIO) ---
+    @app.route('/admin/fidelizacion/qr/<codigo>')
+    @login_required(roles=['admin', 'supervisor'])
+    def descargar_qr_fidelizacion(codigo):
+        codigo_limpio = (codigo or '').strip()
+        if not codigo_limpio:
+            abort(404)
+
+        cliente = Cliente.query.filter(
+            db.func.upper(Cliente.codigo_membresia) == codigo_limpio.upper()
+        ).first()
+
+        beneficio = None
+        if not cliente:
+            beneficio = BeneficioPasaporte.query.filter(
+                db.func.upper(BeneficioPasaporte.codigo_beneficio) == codigo_limpio.upper()
+            ).first()
+
+        if not cliente and not beneficio:
+            abort(404)
+
+        valor_qr = cliente.codigo_membresia if cliente else beneficio.codigo_beneficio
+        qr_img = qrcode.make(valor_qr)
+        buffer = io.BytesIO()
+        qr_img.save(buffer, format='PNG')
+        buffer.seek(0)
+
+        return send_file(
+            buffer,
+            mimetype='image/png',
+            as_attachment=True,
+            download_name=f"QR_{valor_qr}.png"
+        )
+
+    # --- 5. REENVIAR CORREO DE BIENVENIDA CON QR ---
+    @app.route('/admin/fidelizacion/reenviar-mail/<int:cliente_id>', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def reenviar_correo_fidelizacion(cliente_id):
+        cliente = Cliente.query.get_or_404(cliente_id)
+        disparar_correo_bienvenida(cliente.id)
+        flash(f'Correo reenviado a {cliente.email} ({cliente.nombre_completo}).', 'success')
+        return redirect(url_for('admin_fidelizacion'))
 
     # --- 3. CARGA DE LISTA DE CUMPLEAÑOS (AUTOGESTIÓN) ---
     @app.route('/fidelizacion/cumpleanos/invitados', methods=['POST'])
