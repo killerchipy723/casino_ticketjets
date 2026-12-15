@@ -14,6 +14,21 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentStream = null;
     let procesandoCodigo = false;
 
+    function mostrarAvisoEscaner(mensaje, tipo = 'danger') {
+        const alerta = document.getElementById('alertaEscanerDinamica');
+        if (!alerta) return;
+        alerta.className = `alert alert-${tipo} py-2 px-3 mt-3 mb-0 small text-start`;
+        alerta.textContent = mensaje;
+    }
+
+    function ocultarAvisoEscaner() {
+        const alerta = document.getElementById('alertaEscanerDinamica');
+        if (alerta) {
+            alerta.className = 'd-none';
+            alerta.textContent = '';
+        }
+    }
+
     function extraerCodigoLimpio(rawData) {
         let textoQR = (rawData || '').trim();
         if (!textoQR) return null;
@@ -63,6 +78,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!codigoLimpio) return;
 
         procesandoCodigo = true;
+        ocultarAvisoEscaner();
+
         if (desdeCamara) {
             detenerCamara();
         }
@@ -72,16 +89,32 @@ document.addEventListener('DOMContentLoaded', () => {
             codigoUpper.startsWith('ANANA-VIP-') || codigoUpper.startsWith('REGALO-');
 
         if (typeof window.procesarCodigoFidelizacion === 'function') {
-            // Si es prefijo de fidelización o si no es CUMP- / ANANA-PASS-, consultamos fidelización primero
-            const esFidelizacion = await window.procesarCodigoFidelizacion(codigoLimpio);
-            if (esFidelizacion) {
+            try {
+                const resultadoFid = await window.procesarCodigoFidelizacion(codigoLimpio);
+                if (resultadoFid === true) {
+                    procesandoCodigo = false;
+                    return;
+                }
+                if (esPrefijoFidelizacion) {
+                    mostrarAvisoEscaner(
+                        `El código ${codigoUpper} no figura registrado en fidelización.`,
+                        'warning'
+                    );
+                    procesandoCodigo = false;
+                    return;
+                }
+            } catch (err) {
+                mostrarAvisoEscaner(
+                    `Error al validar fidelización (${err.message || 'revisá sesión o logs de PM2'}).`,
+                    'danger'
+                );
                 procesandoCodigo = false;
                 return;
             }
-            if (esPrefijoFidelizacion) {
-                procesandoCodigo = false;
-                return;
-            }
+        } else if (esPrefijoFidelizacion) {
+            mostrarAvisoEscaner('El módulo de fidelización no está cargado en la vista.', 'danger');
+            procesandoCodigo = false;
+            return;
         }
 
         const destino = resolverDestinoCodigo(codigoLimpio);
@@ -119,6 +152,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         procesandoCodigo = false;
+        ocultarAvisoEscaner();
         if (btnIniciarContainer) btnIniciarContainer.style.display = 'none';
         if (videoContainer) videoContainer.style.display = 'block';
         if (btnDetenerContainer) btnDetenerContainer.style.display = 'block';

@@ -3,10 +3,12 @@ from datetime import datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
 # --- TABLA INTERMEDIA: VENDEDORES HABILITADOS EN EVENTOS ---
-eventos_vendedores = db.Table('eventos_vendedores',
+eventos_vendedores = db.Table(
+    'eventos_vendedores',
     db.Column('evento_id', db.Integer, db.ForeignKey('eventos.id'), primary_key=True),
     db.Column('usuario_id', db.Integer, db.ForeignKey('usuarios.id'), primary_key=True)
 )
+
 
 # --- MODELO DE EVENTOS (FIESTAS / NOCHES) ---
 class Evento(db.Model):
@@ -18,17 +20,21 @@ class Evento(db.Model):
     estado = db.Column(db.String(20), default='activo')
     es_evento_actual = db.Column(db.Boolean, default=False)
     imagen_flyer = db.Column(db.String(255), nullable=True)
-    
+
     # Relaciones de Ticketing VIP
     tickets = db.relationship('TicketQR', backref='evento', lazy=True, cascade="all, delete-orphan")
-    vendedores_asignados = db.relationship('Usuario', secondary=eventos_vendedores, backref=db.backref('eventos_asignados', lazy='dynamic'))
+    vendedores_asignados = db.relationship(
+        'Usuario',
+        secondary=eventos_vendedores,
+        backref=db.backref('eventos_asignados', lazy='dynamic')
+    )
 
     # Relaciones de la Ruleta (Preservados)
     premios = db.relationship('Premio', backref='evento', lazy=True, cascade="all, delete-orphan")
     ganadores = db.relationship('Ganador', backref='evento', lazy=True, cascade="all, delete-orphan")
 
     def esta_vigente(self):
-        ahora = datetime.now()  # <--- Hora local en lugar de UTC
+        ahora = datetime.now()
         return self.estado == 'activo' and self.fecha_inicio <= ahora <= self.fecha_fin
 
 
@@ -42,6 +48,7 @@ class Premio(db.Model):
     es_joker = db.Column(db.Boolean, default=False)
     activo = db.Column(db.Boolean, default=True)
 
+
 class Ganador(db.Model):
     __tablename__ = 'ganadores'
     id = db.Column(db.Integer, primary_key=True)
@@ -50,7 +57,7 @@ class Ganador(db.Model):
     telefono = db.Column(db.String(30), nullable=False)
     premio = db.Column(db.String(100), nullable=False)
     codigo_ticket = db.Column(db.String(50), unique=True, nullable=False)
-    fecha = db.Column(db.DateTime, default=datetime.now)  # <--- Hora local
+    fecha = db.Column(db.DateTime, default=datetime.now)
     reclamado = db.Column(db.Boolean, default=False)
 
 
@@ -63,7 +70,7 @@ class Usuario(db.Model):
     nombre_completo = db.Column(db.String(100), nullable=False)
     rol = db.Column(db.String(20), nullable=False, default='rrpp')
     activo = db.Column(db.Boolean, default=True)
-    
+
     tickets = db.relationship('TicketQR', backref='vendedor', lazy=True)
 
     def set_password(self, password):
@@ -80,24 +87,23 @@ class TicketQR(db.Model):
     codigo_qr = db.Column(db.String(50), unique=True, nullable=False, index=True)
     vendedor_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
     evento_id = db.Column(db.Integer, db.ForeignKey('eventos.id'), nullable=False)
-    
+
     titular_nombre = db.Column(db.String(100), nullable=False)
     titular_dni = db.Column(db.String(20), nullable=False)
     titular_whatsapp = db.Column(db.String(30), nullable=False)
-    
+
     total_entradas = db.Column(db.Integer, nullable=False, default=1)
     entradas_usadas = db.Column(db.Integer, nullable=False, default=0)
     estado = db.Column(db.String(20), nullable=False, default='pendiente')
     es_cortesia = db.Column(db.Boolean, default=False)
-    
-    fecha_creacion = db.Column(db.DateTime, default=datetime.now)  # <--- Hora local
+
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now)
     historial = db.relationship('HistorialCanje', backref='ticket', lazy=True, cascade="all, delete-orphan")
 
     def actualizar_estado(self):
         if self.estado == 'anulado':
             return
 
-        # Validación de vencimiento contra la hora local
         if not self.es_cortesia and self.evento and datetime.now() > self.evento.fecha_fin:
             self.estado = 'vencido'
         elif self.entradas_usadas == 0:
@@ -114,10 +120,10 @@ class HistorialCanje(db.Model):
     ticket_id = db.Column(db.Integer, db.ForeignKey('tickets_qr.id'), nullable=False)
     entradas_ingresadas = db.Column(db.Integer, nullable=False)
     validador_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=False)
-    fecha_canje = db.Column(db.DateTime, default=datetime.now)  # <--- Hora local
+    fecha_canje = db.Column(db.DateTime, default=datetime.now)
+
 
 # --- MÓDULO DE FIDELIZACIÓN Y CLIENTES ---
-
 class Cliente(db.Model):
     __tablename__ = 'clientes'
     id = db.Column(db.Integer, primary_key=True)
@@ -129,7 +135,10 @@ class Cliente(db.Model):
     foto_selfie = db.Column(db.String(255), nullable=True)
     codigo_membresia = db.Column(db.String(50), unique=True, nullable=False)
     puntos = db.Column(db.Integer, default=0)
-    acepto_terminos = db.Column(db.Boolean, default=True, nullable=False) # <--- NUEVO CAMPO
+    acepto_terminos = db.Column(db.Boolean, default=True, nullable=False)
+    qr_inhabilitado = db.Column(db.Boolean, default=False, nullable=False)
+    inhabilitado_hasta = db.Column(db.DateTime, nullable=True)
+    motivo_inhabilitacion = db.Column(db.String(200), nullable=True)
     fecha_registro = db.Column(db.DateTime, default=datetime.now)
 
     invitados = db.relationship('InvitadoCumpleanios', backref='cumpleanero', lazy=True, cascade="all, delete-orphan")
@@ -151,16 +160,14 @@ class BeneficioPasaporte(db.Model):
     __tablename__ = 'beneficios_pasaporte'
     id = db.Column(db.Integer, primary_key=True)
     cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=False)
-    titulo = db.Column(db.String(100), nullable=False) # ej: "Champagne de Cumpleaños"
+    titulo = db.Column(db.String(100), nullable=False)
     codigo_beneficio = db.Column(db.String(50), unique=True, nullable=False)
-    estado = db.Column(db.String(20), default='disponible') # disponible, canjeado, vencido
+    estado = db.Column(db.String(20), default='disponible')
     fecha_vencimiento = db.Column(db.DateTime, nullable=True)
     fecha_canje = db.Column(db.DateTime, nullable=True)
 
-# -------------------- seccion cumpleaños -------------------------------------------------
-from extensions import db
-from datetime import datetime
 
+# --- SECCIÓN CUMPLEAÑOS ---
 class CumpleanosConfig(db.Model):
     __tablename__ = 'cumpleanos_config'
     id = db.Column(db.Integer, primary_key=True)
@@ -171,6 +178,7 @@ class CumpleanosConfig(db.Model):
     vence_el = db.Column(db.DateTime, nullable=False)
     activo = db.Column(db.Boolean, nullable=False, default=True)
     creado_en = db.Column(db.DateTime, default=datetime.utcnow)
+
 
 class CumpleanosRegistro(db.Model):
     __tablename__ = 'cumpleanos_registro'
@@ -189,6 +197,7 @@ class CumpleanosRegistro(db.Model):
 
     amigos = db.relationship('CumpleanosAmigo', backref='registro', cascade='all, delete-orphan', lazy=True)
 
+
 class CumpleanosAmigo(db.Model):
     __tablename__ = 'cumpleanos_amigo'
     id = db.Column(db.Integer, primary_key=True)
@@ -198,7 +207,8 @@ class CumpleanosAmigo(db.Model):
     ingresado = db.Column(db.Boolean, default=False)
     fecha_ingreso = db.Column(db.DateTime)
 
-#---------------------- MODELO PARA FIDELIZACION REGISTRO Y ESCANEROO ------------------------
+
+# --- MODELO PARA FIDELIZACIÓN: REGISTRO Y ESCANEO ---
 class HistorialFidelizacion(db.Model):
     __tablename__ = 'historial_fidelizacion'
     id = db.Column(db.Integer, primary_key=True)
@@ -208,11 +218,13 @@ class HistorialFidelizacion(db.Model):
     operador_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
 
     codigo_escaneado = db.Column(db.String(60), nullable=False)
-    tipo_lectura = db.Column(db.String(30), nullable=False, default='ingreso_socio')  # 'ingreso_socio', 'consulta_beneficio', 'canje_beneficio'
+    tipo_lectura = db.Column(db.String(30), nullable=False, default='ingreso_socio')
     detalle = db.Column(db.String(200), nullable=True)
     fecha_registro = db.Column(db.DateTime, default=datetime.now, index=True)
 
-    cliente = db.relationship('Cliente', backref=db.backref('historial_accesos', lazy=True, order_by='HistorialFidelizacion.fecha_registro.desc()'))
+    cliente = db.relationship(
+        'Cliente',
+        backref=db.backref('historial_accesos', lazy=True, order_by='HistorialFidelizacion.fecha_registro.desc()')
+    )
     beneficio = db.relationship('BeneficioPasaporte', backref=db.backref('movimientos', lazy=True))
     evento = db.relationship('Evento', backref=db.backref('accesos_fidelizacion', lazy=True))
-    operador = db.relationship('Usuario', backref=db.backref('validaciones_fidelizacion', lazy=True))
