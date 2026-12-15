@@ -1419,6 +1419,66 @@ def registrar_rutas(app):
             'fecha_canje': beneficio.fecha_canje.strftime('%d/%m/%Y %H:%M')
         })
 
+    @app.route('/api/fidelizacion/autorizar-ingreso', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor', 'portero'])
+    def api_autorizar_ingreso_fidelizacion():
+        data = request.get_json(silent=True) or request.form
+        cliente_id = data.get('cliente_id')
+        codigo = (data.get('codigo') or '').strip().upper()
+
+        cliente = None
+        if cliente_id:
+            try:
+                cliente = Cliente.query.get(int(cliente_id))
+            except (ValueError, TypeError):
+                cliente = None
+
+        if not cliente and codigo:
+            cliente = Cliente.query.filter(
+                db.func.upper(Cliente.codigo_membresia) == codigo
+            ).first()
+
+        if not cliente:
+            return jsonify({'ok': False, 'error': 'Socio no encontrado.'}), 404
+
+        ahora = ahora_argentina()
+        inhabilitado, motivo_bloqueo, _ = _estado_qr_cliente(cliente, ahora)
+        if inhabilitado:
+            return jsonify({'ok': False, 'error': motivo_bloqueo}), 403
+
+        evento_activo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
+        if not evento_activo:
+            return jsonify({
+                'ok': False,
+                'error': 'No hay un evento activo configurado para autorizar el ingreso.'
+            }), 400
+
+        reg = HistorialFidelizacion(
+            cliente_id=cliente.id,
+            beneficio_id=None,
+            evento_id=evento_activo.id,
+            operador_id=_obtener_operador_actual_id(),
+            codigo_escaneado=codigo or cliente.codigo_membresia,
+            tipo_lectura='ingreso_socio',
+            detalle=f"Pase Free autorizado — Evento: {evento_activo.nombre}",
+            fecha_registro=ahora
+        )
+        db.session.add(reg)
+        db.session.commit()
+
+        total_ingresos = HistorialFidelizacion.query.filter_by(
+            cliente_id=cliente.id,
+            tipo_lectura='ingreso_socio'
+        ).count()
+
+        return jsonify({
+            'ok': True,
+            'mensaje': f"✅ Ingreso autorizado (Pase Free) para {cliente.nombre_completo} en {evento_activo.nombre}.",
+            'evento_nombre': evento_activo.nombre,
+            'total_ingresos': total_ingresos,
+            'hora': ahora.strftime('%d/%m/%Y %H:%M')
+        })
+
     # --- 9. CARGA DE LISTA DE CUMPLEAÑOS (AUTOGESTIÓN) ---
     @app.route('/fidelizacion/cumpleanos/invitados', methods=['POST'])
     def guardar_invitados_cumple():

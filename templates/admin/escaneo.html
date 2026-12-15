@@ -213,9 +213,15 @@
             }
 
             const btnAuth = document.getElementById('btnAutorizarIngresoFid');
-            btnAuth.disabled = false;
-            btnAuth.dataset.codigo = codigo;
+                btnAuth.dataset.codigo = codigo;
 
+                if (!data.evento_activo) {
+                    btnAuth.disabled = true;
+                    document.getElementById('fidEventoNombre').textContent = 'Sin evento activo';
+                } else {
+                    btnAuth.disabled = false;
+                    document.getElementById('fidEventoNombre').textContent = data.evento_activo.nombre;
+                }
             const beneficios = data.beneficios || data.beneficios_disponibles || [];
             document.getElementById('fidCantBeneficios').textContent = beneficios.length;
             const listaEl = document.getElementById('fidListaBeneficios');
