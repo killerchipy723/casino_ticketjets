@@ -12,8 +12,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let scanning = false;
     let currentStream = null;
+    let procesandoCodigo = false;
 
-    function resolverDestinoCodigo(rawData) {
+    function extraerCodigoLimpio(rawData) {
         let textoQR = (rawData || '').trim();
         if (!textoQR) return null;
 
@@ -30,11 +31,17 @@ document.addEventListener('DOMContentLoaded', () => {
             textoQR = partes[partes.length - 1];
         }
 
-        const codigoNormalizado = textoQR.toUpperCase();
+        return textoQR.trim();
+    }
+
+    function resolverDestinoCodigo(codigoLimpio) {
+        if (!codigoLimpio) return null;
+        const codigoNormalizado = codigoLimpio.toUpperCase();
+
         if (codigoNormalizado.startsWith('CUMP-')) {
             return `/portero/cumpleanos?codigo_qr=${encodeURIComponent(codigoNormalizado)}`;
         }
-        return `/admin/validar/${encodeURIComponent(textoQR)}`;
+        return `/admin/validar/${encodeURIComponent(codigoLimpio)}`;
     }
 
     function detenerCamara() {
@@ -47,6 +54,41 @@ document.addEventListener('DOMContentLoaded', () => {
         if (videoContainer) videoContainer.style.display = 'none';
         if (btnDetenerContainer) btnDetenerContainer.style.display = 'none';
         if (btnIniciarContainer) btnIniciarContainer.style.display = 'block';
+    }
+
+    async function manejarLecturaCodigo(rawData, desdeCamara = false) {
+        if (procesandoCodigo) return;
+
+        const codigoLimpio = extraerCodigoLimpio(rawData);
+        if (!codigoLimpio) return;
+
+        procesandoCodigo = true;
+        if (desdeCamara) {
+            detenerCamara();
+        }
+
+        const codigoUpper = codigoLimpio.toUpperCase();
+        const esPrefijoFidelizacion =
+            codigoUpper.startsWith('ANANA-VIP-') || codigoUpper.startsWith('REGALO-');
+
+        if (typeof window.procesarCodigoFidelizacion === 'function') {
+            // Si es prefijo de fidelización o si no es CUMP- / ANANA-PASS-, consultamos fidelización primero
+            const esFidelizacion = await window.procesarCodigoFidelizacion(codigoLimpio);
+            if (esFidelizacion) {
+                procesandoCodigo = false;
+                return;
+            }
+            if (esPrefijoFidelizacion) {
+                procesandoCodigo = false;
+                return;
+            }
+        }
+
+        const destino = resolverDestinoCodigo(codigoLimpio);
+        procesandoCodigo = false;
+        if (destino) {
+            window.location.href = destino;
+        }
     }
 
     function tick() {
@@ -63,11 +105,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 : null;
 
             if (code && code.data) {
-                const destino = resolverDestinoCodigo(code.data);
-                detenerCamara();
-                if (destino) {
-                    window.location.href = destino;
-                }
+                manejarLecturaCodigo(code.data, true);
                 return;
             }
         }
@@ -80,6 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        procesandoCodigo = false;
         if (btnIniciarContainer) btnIniciarContainer.style.display = 'none';
         if (videoContainer) videoContainer.style.display = 'block';
         if (btnDetenerContainer) btnDetenerContainer.style.display = 'block';
@@ -104,15 +143,15 @@ document.addEventListener('DOMContentLoaded', () => {
         btnIniciarCamara.addEventListener('click', iniciarCamara);
     }
     if (btnDetenerCamara) {
-        btnDetenerCamara.addEventListener('click', detenerCamara);
+        btnDetenerCamara.addEventListener('click', () => {
+            procesandoCodigo = false;
+            detenerCamara();
+        });
     }
     if (formCodigoPuerta && codigoInput) {
         formCodigoPuerta.addEventListener('submit', (e) => {
             e.preventDefault();
-            const destino = resolverDestinoCodigo(codigoInput.value);
-            if (destino) {
-                window.location.href = destino;
-            }
+            manejarLecturaCodigo(codigoInput.value, false);
         });
     }
 });
