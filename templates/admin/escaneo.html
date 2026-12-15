@@ -174,7 +174,14 @@
                 return true;
             }
 
-            if (!res.ok || !data.ok || !data.es_fidelizacion) {
+            const esFidelizacionValida = Boolean(
+                data.es_fidelizacion ||
+                data.tipo === 'membresia' ||
+                data.tipo === 'beneficio' ||
+                data.cliente
+            );
+
+            if (!res.ok || !data.ok || !esFidelizacionValida) {
                 return false;
             }
 
@@ -193,8 +200,13 @@
             document.getElementById('fidCodigo').textContent = data.cliente.codigo_membresia;
 
             const imgEl = document.getElementById('fidFoto');
-            if (data.cliente.foto_url) {
-                imgEl.src = data.cliente.foto_url;
+            const fotoSrc = data.cliente.foto_url || (
+                data.cliente.foto_selfie
+                    ? `/static/uploads/selfies/${data.cliente.foto_selfie}`
+                    : ''
+            );
+            if (fotoSrc) {
+                imgEl.src = fotoSrc;
                 imgEl.classList.remove('d-none');
             } else {
                 imgEl.classList.add('d-none');
@@ -204,7 +216,7 @@
             btnAuth.disabled = false;
             btnAuth.dataset.codigo = codigo;
 
-            const beneficios = data.beneficios || [];
+            const beneficios = data.beneficios || data.beneficios_disponibles || [];
             document.getElementById('fidCantBeneficios').textContent = beneficios.length;
             const listaEl = document.getElementById('fidListaBeneficios');
 
