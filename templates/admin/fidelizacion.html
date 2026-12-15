@@ -86,7 +86,7 @@
     <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-4 card-casino p-3">
         <div>
             <h4 class="text-gold fw-bold mb-0">💎 Fidelización y Pasaporte VIP</h4>
-            <small class="text-white">Listado de socios registrados, descarga de QRs y reenvío de correos</small>
+            <small class="text-white">Listado de socios registrados, estado del QR, ingresos, descarga y reenvío de correos</small>
         </div>
         <div class="d-flex gap-2 w-100 w-sm-auto justify-content-end">
             <a href="/admin/dashboard" class="btn btn-outline-warning btn-sm w-100 w-sm-auto">← Volver al Dashboard</a>
@@ -120,14 +120,16 @@
         </div>
         <div class="col-6 col-md-3">
             <div class="card card-casino p-3 h-100">
-                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Beneficios Disponibles</div>
-                <div class="fs-3 fw-bold text-warning">{{ totales.beneficios_disp }}</div>
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Beneficios Disp. / Canj.</div>
+                <div class="fs-3 fw-bold text-warning">
+                    {{ totales.beneficios_disp }} <span class="fs-6 text-success">/ {{ totales.beneficios_canj }}</span>
+                </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
             <div class="card card-casino p-3 h-100">
-                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">Beneficios Canjeados</div>
-                <div class="fs-3 fw-bold text-success">{{ totales.beneficios_canj }}</div>
+                <div class="small text-white text-uppercase" style="font-size: 0.72rem;">QRs Inhabilitados</div>
+                <div class="fs-3 fw-bold text-danger">{{ totales.qr_inhabilitados or 0 }}</div>
             </div>
         </div>
     </div>
@@ -156,14 +158,16 @@
                         <th class="ps-3">Socio</th>
                         <th>DNI / F. Nac.</th>
                         <th>Contacto</th>
-                        <th>Código Membresía</th>
-                        <th class="text-center">Puntos</th>
+                        <th>Código / Estado QR</th>
+                        <th class="text-center">Ingresos / Pts</th>
                         <th>Beneficios</th>
                         <th class="text-end pe-3">QR y Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for c in clientes %}
+                    {% set est_qr = estados_qr_por_cliente.get(c.id, {'inhabilitado': False, 'motivo': '', 'hasta': None}) if estados_qr_por_cliente else {'inhabilitado': False, 'motivo': '', 'hasta': None} %}
+                    {% set total_ing = ingresos_por_cliente.get(c.id, 0) if ingresos_por_cliente else 0 %}
                     <tr>
                         <td class="ps-md-3 td-socio" data-label="Socio">
                             <strong class="text-gold d-block">{{ c.nombre_completo }}</strong>
@@ -181,11 +185,30 @@
                                 <small class="text-info">{{ c.telefono_whatsapp }}</small>
                             </div>
                         </td>
-                        <td data-label="Membresía">
-                            <span class="badge bg-dark border border-warning text-gold font-monospace text-break">{{ c.codigo_membresia }}</span>
+                        <td data-label="Código / Estado">
+                            <div class="text-end text-md-start">
+                                <span class="badge bg-dark border border-warning text-gold font-monospace text-break d-inline-block mb-1">{{ c.codigo_membresia }}</span>
+                                <div>
+                                    {% if est_qr.inhabilitado %}
+                                        <span class="badge bg-danger">🚫 INHABILITADO</span>
+                                        {% if est_qr.hasta %}
+                                            <small class="d-block text-warning" style="font-size: 0.72rem;">
+                                                Hasta {{ est_qr.hasta.strftime('%d/%m/%Y %H:%M') }}
+                                            </small>
+                                        {% else %}
+                                            <small class="d-block text-danger" style="font-size: 0.72rem;">Permanente</small>
+                                        {% endif %}
+                                    {% else %}
+                                        <span class="badge bg-success">✅ HABILITADO</span>
+                                    {% endif %}
+                                </div>
+                            </div>
                         </td>
-                        <td class="text-md-center" data-label="Puntos">
-                            <span class="badge bg-info text-dark fs-6">{{ c.puntos or 0 }} pts</span>
+                        <td class="text-md-center" data-label="Ingresos / Pts">
+                            <div class="d-flex flex-md-column align-items-center gap-1">
+                                <span class="badge bg-warning text-dark">{{ total_ing }} ingreso{{ '' if total_ing == 1 else 's' }}</span>
+                                <span class="badge bg-info text-dark">{{ c.puntos or 0 }} pts</span>
+                            </div>
                         </td>
                         <td data-label="Beneficios">
                             {% if c.beneficios %}
@@ -199,15 +222,34 @@
                                 <a href="{{ url_for('descargar_qr_fidelizacion', codigo=c.codigo_membresia) }}" class="btn btn-gold btn-sm" title="Descargar PNG del QR de Membresía">
                                     ⬇ QR Socio
                                 </a>
-                                {% if c.beneficios %}
-                                <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalBeneficios{{ c.id }}">
-                                    🎁 Beneficios
-                                </button>
+
+                                {% if est_qr.inhabilitado %}
+                                    <form action="{{ url_for('habilitar_qr_fidelizacion', cliente_id=c.id) }}" method="POST" class="d-inline m-0">
+                                        <button type="submit" class="btn btn-success btn-sm w-100" title="{{ est_qr.motivo }}">
+                                            ✅ Habilitar QR
+                                        </button>
+                                    </form>
+                                {% else %}
+                                    <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#modalBloquearQR{{ c.id }}" title="Bloquear QR permanente o temporal">
+                                        🚫 Bloquear QR
+                                    </button>
                                 {% endif %}
+
+                                {% if c.beneficios %}
+                                    <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalBeneficios{{ c.id }}">
+                                        🎁 Beneficios
+                                    </button>
+                                {% endif %}
+
+                                <button type="button" class="btn btn-outline-secondary btn-sm text-white" data-bs-toggle="modal" data-bs-target="#modalHistorial{{ c.id }}" title="Ver historial de ingresos y lecturas">
+                                    📊 Historial
+                                </button>
+
                                 <a href="{{ url_for('ver_tarjeta_fidelizacion', dni=c.dni) }}" target="_blank" class="btn btn-outline-info btn-sm" title="Abrir Tarjeta Digital">
                                     🪪 Tarjeta
                                 </a>
-                                <form action="{{ url_for('reenviar_correo_fidelizacion', cliente_id=c.id) }}" method="POST" class="d-inline m-0" onsubmit="return confirm('¿Reenviar el correo de bienvenida con QR a {{ c.email }}?');">
+
+                                <form action="{{ url_for('reenviar_correo_fidelizacion', cliente_id=c.id) }}" method="POST" class="d-inline m-0" onsubmit="return confirm('¿Reenviar el correo de bienvenida con QR a este socio?');">
                                     <button type="submit" class="btn btn-outline-light btn-sm w-100" title="Reenviar Mail con QR">
                                         ✉️ Mail
                                     </button>
@@ -215,6 +257,58 @@
                             </div>
                         </td>
                     </tr>
+
+                    <!-- MODAL BLOQUEAR QR (PERMANENTE O TEMPORAL) -->
+                    {% if not est_qr.inhabilitado %}
+                    <div class="modal fade" id="modalBloquearQR{{ c.id }}" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered">
+                            <div class="modal-content bg-dark text-white border-danger">
+                                <form action="{{ url_for('inhabilitar_qr_fidelizacion', cliente_id=c.id) }}" method="POST">
+                                    <div class="modal-header border-secondary">
+                                        <h5 class="modal-title text-danger">🚫 Inhabilitar QR — {{ c.nombre_completo }}</h5>
+                                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                                    </div>
+                                    <div class="modal-body text-start">
+                                        <div class="mb-3">
+                                            <label class="form-label fw-bold">Tipo de inhabilitación</label>
+                                            <select name="tipo_bloqueo" class="form-select bg-dark text-white border-secondary select-tipo-bloqueo" data-target-box="bloqueoTemporalBox{{ c.id }}">
+                                                <option value="permanente" selected>Indefinido / Permanente (hasta habilitar manualmente)</option>
+                                                <option value="temporal">Por un período determinado</option>
+                                            </select>
+                                        </div>
+
+                                        <div id="bloqueoTemporalBox{{ c.id }}" class="d-none border border-warning rounded p-3 mb-3">
+                                            <div class="mb-2">
+                                                <label class="form-label small text-warning">Hasta fecha y hora exacta</label>
+                                                <input type="datetime-local" name="inhabilitado_hasta" class="form-control form-control-sm bg-dark text-white border-secondary">
+                                            </div>
+                                            <div class="text-center small text-white-50 my-2">— O por duración desde ahora —</div>
+                                            <div class="row g-2">
+                                                <div class="col-6">
+                                                    <label class="form-label small">Horas</label>
+                                                    <input type="number" name="horas_bloqueo" min="0" placeholder="Ej: 24" class="form-control form-control-sm bg-dark text-white border-secondary">
+                                                </div>
+                                                <div class="col-6">
+                                                    <label class="form-label small">Minutos</label>
+                                                    <input type="number" name="minutos_bloqueo" min="0" placeholder="Ej: 30" class="form-control form-control-sm bg-dark text-white border-secondary">
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-0">
+                                            <label class="form-label">Motivo (opcional)</label>
+                                            <input type="text" name="motivo" class="form-control bg-dark text-white border-secondary" placeholder="Ej: Suspensión preventiva, incidente en puerta...">
+                                        </div>
+                                    </div>
+                                    <div class="modal-footer border-secondary">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                                        <button type="submit" class="btn btn-danger btn-sm fw-bold">Confirmar Inhabilitación</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
 
                     <!-- MODAL BENEFICIOS DEL SOCIO -->
                     {% if c.beneficios %}
@@ -247,6 +341,38 @@
                         </div>
                     </div>
                     {% endif %}
+
+                    <!-- MODAL HISTORIAL ESTADÍSTICO DEL SOCIO -->
+                    <div class="modal fade" id="modalHistorial{{ c.id }}" tabindex="-1" aria-hidden="true">
+                        <div class="modal-dialog modal-dialog-centered modal-lg">
+                            <div class="modal-content bg-dark text-white border-warning">
+                                <div class="modal-header border-secondary">
+                                    <h5 class="modal-title text-gold">📊 Historial — {{ c.nombre_completo }}</h5>
+                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                                </div>
+                                <div class="modal-body text-start">
+                                    {% set movs = c.historial_accesos if c.historial_accesos is defined else [] %}
+                                    {% if movs %}
+                                        <div class="list-group list-group-flush">
+                                            {% for m in movs[:25] %}
+                                            <div class="list-group-item bg-dark text-white border-secondary px-0">
+                                                <div class="d-flex justify-content-between align-items-center gap-2">
+                                                    <span class="badge {% if m.tipo_lectura == 'ingreso_socio' %}bg-success{% elif m.tipo_lectura == 'canje_beneficio' %}bg-warning text-dark{% elif m.tipo_lectura == 'rechazo_inhabilitado' %}bg-danger{% else %}bg-secondary{% endif %}">
+                                                        {{ m.tipo_lectura }}
+                                                    </span>
+                                                    <small class="text-white-50">{{ m.fecha_registro.strftime('%d/%m/%Y %H:%M') if m.fecha_registro else '-' }}</small>
+                                                </div>
+                                                <div class="small mt-1">{{ m.detalle or m.codigo_escaneado }}</div>
+                                            </div>
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        <p class="text-white-50 mb-0">Sin registros estadísticos cargados todavía.</p>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     {% else %}
                     <tr>
                         <td colspan="7" class="text-center py-4 text-white td-socio">No hay socios registrados.</td>
@@ -260,5 +386,6 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ url_for('static', filename='js/fidelizacion.js') }}"></script>
 </body>
 </html>

@@ -1,7 +1,12 @@
-from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app,abort
+from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app, abort
 from extensions import db, mail
-from models import Evento, Cliente, Premio, Ganador, Usuario, TicketQR, HistorialCanje, BeneficioPasaporte, InvitadoCumpleanios, CumpleanosConfig, CumpleanosRegistro, CumpleanosAmigo
-from datetime import datetime, timedelta
+from models import (
+    Evento, Cliente, Premio, Ganador, Usuario, TicketQR,
+    HistorialCanje, BeneficioPasaporte, InvitadoCumpleanios,
+    CumpleanosConfig, CumpleanosRegistro, CumpleanosAmigo,
+    HistorialFidelizacion
+)
+from datetime import datetime, timedelta, date, time
 from functools import wraps
 import random
 import urllib.parse
@@ -21,7 +26,6 @@ import os
 import threading
 from flask_mail import Message
 from zoneinfo import ZoneInfo
-from datetime import datetime, date,time
 import calendar
 
 UPLOAD_FOLDER_SELFIES = os.path.join('static', 'uploads', 'selfies')
@@ -34,7 +38,8 @@ def ahora_argentina():
     """Devuelve datetime naive en hora real de Argentina para comparar con BD."""
     return datetime.now(TZ_AR).replace(tzinfo=None)
 
-#----------------------- funcion de verificacion si el evento esta vencido ---------------------------------------
+
+# ----------------------- FUNCIÓN DE VERIFICACIÓN SI EL EVENTO ESTÁ VENCIDO -----------------------
 def evento_esta_vencido(evento):
     """Verifica si un evento ya superó su fecha/hora de cierre usando la hora de Argentina."""
     if not evento:
@@ -91,6 +96,73 @@ def archivo_permitido(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
+# --- HELPERS DE FIDELIZACIÓN ---
+def _obtener_operador_actual_id():
+    return session.get('usuario_id')
+
+
+def _obtener_evento_actual_id():
+    ev = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
+    if not ev:
+        ev = Evento.query.filter_by(es_evento_actual=True).first()
+    return ev.id if ev else None
+
+
+def _estado_qr_cliente(cliente, ahora=None):
+    """
+    Evalúa si el QR del socio está inhabilitado de forma permanente o temporal.
+    Retorna (inhabilitado: bool, motivo: str, hasta_dt: datetime | None).
+    """
+    if not cliente:
+        return True, "Socio no encontrado.", None
+
+    ahora = ahora or ahora_argentina()
+    inhabilitado_flag = bool(getattr(cliente, 'qr_inhabilitado', False))
+    hasta_dt = getattr(cliente, 'inhabilitado_hasta', None)
+    motivo_guardado = (getattr(cliente, 'motivo_inhabilitacion', None) or '').strip()
+
+    if isinstance(hasta_dt, datetime) and hasta_dt.tzinfo is not None:
+        hasta_dt = hasta_dt.astimezone(TZ_AR).replace(tzinfo=None)
+
+    # Si tenía bloqueo temporal y ya venció el plazo, se reactiva automáticamente
+    if isinstance(hasta_dt, datetime) and ahora >= hasta_dt:
+        if hasattr(cliente, 'qr_inhabilitado'):
+            cliente.qr_inhabilitado = False
+        if hasattr(cliente, 'inhabilitado_hasta'):
+            cliente.inhabilitado_hasta = None
+        if hasattr(cliente, 'motivo_inhabilitacion'):
+            cliente.motivo_inhabilitacion = None
+        db.session.commit()
+        return False, "", None
+
+    if inhabilitado_flag or (isinstance(hasta_dt, datetime) and ahora < hasta_dt):
+        if isinstance(hasta_dt, datetime):
+            texto_plazo = f"hasta el {hasta_dt.strftime('%d/%m/%Y %H:%M')}"
+        else:
+            texto_plazo = "de forma indefinida"
+        motivo_final = f"QR inhabilitado ({texto_plazo})"
+        if motivo_guardado:
+            motivo_final += f": {motivo_guardado}"
+        return True, motivo_final, hasta_dt
+
+    return False, "", None
+
+
+def _registrar_historial_fidelizacion(cliente_id, codigo_escaneado, tipo_lectura, detalle, beneficio_id=None, fecha=None):
+    reg = HistorialFidelizacion(
+        cliente_id=cliente_id,
+        beneficio_id=beneficio_id,
+        evento_id=_obtener_evento_actual_id(),
+        operador_id=_obtener_operador_actual_id(),
+        codigo_escaneado=codigo_escaneado,
+        tipo_lectura=tipo_lectura,
+        detalle=detalle,
+        fecha_registro=fecha or ahora_argentina()
+    )
+    db.session.add(reg)
+    return reg
+
+
 # --- DECORADOR DE ROLES ---
 def login_required(roles=None):
     def decorator(f):
@@ -107,7 +179,7 @@ def login_required(roles=None):
     return decorator
 
 
-# ----------------------------- ENVIO DE MENSAJE DE BIENVENIDA ---------------------------------
+# ----------------------------- ENVÍO DE MENSAJE DE BIENVENIDA ---------------------------------
 
 def enviar_correo_bienvenida_async(app, cliente_id):
     """Envía el correo de bienvenida en segundo plano dentro del contexto de Flask."""
@@ -343,6 +415,7 @@ def registrar_rutas(app):
             total_canjeados=total_canjeados,
             total_parciales=total_parciales
         )
+
     @app.route('/rrpp/generar_pase', methods=['POST'])
     @login_required(roles=['rrpp', 'supervisor', 'admin'])
     def generar_pase():
@@ -662,7 +735,6 @@ def registrar_rutas(app):
 
         vendedores = Usuario.query.filter(Usuario.rol != 'admin').all()
 
-        # Resumen detallado de pases y estados por RRPP
         resumen_map = {}
         totales_rrpp = {
             'tickets_total': 0,
@@ -878,6 +950,10 @@ def registrar_rutas(app):
         flash(f'✅ El vendedor {vendedor.nombre_completo} ha sido reactivado y ya puede ingresar a emitir pases.', 'success')
         return redirect(url_for('admin_dashboard'))
 
+    # ==========================================
+    # 💎 FIDELIZACIÓN DE CLIENTES
+    # ==========================================
+
     # --- 1. VISTA DE REGISTRO PÚBLICO DE SOCIO ---
     @app.route('/fidelizacion/registro', methods=['GET', 'POST'])
     def registro_fidelizacion():
@@ -959,14 +1035,18 @@ def registrar_rutas(app):
         cliente = Cliente.query.filter_by(dni=dni).first_or_404()
         evento_actual = Evento.query.filter_by(es_evento_actual=True).first()
 
-        hoy = datetime.now().date()
+        hoy = ahora_argentina().date()
         es_mes_cumple = (cliente.fecha_nacimiento.month == hoy.month)
+        qr_inhabilitado, motivo_inhabilitado, hasta_dt = _estado_qr_cliente(cliente, ahora_argentina())
 
         return render_template(
             'fidelizacion/tarjeta.html',
             cliente=cliente,
             evento_actual=evento_actual,
-            es_mes_cumple=es_mes_cumple
+            es_mes_cumple=es_mes_cumple,
+            qr_inhabilitado=qr_inhabilitado,
+            motivo_inhabilitado=motivo_inhabilitado,
+            inhabilitado_hasta=hasta_dt
         )
 
     # --- 3. DASHBOARD ADMIN DE FIDELIZACIÓN ---
@@ -989,6 +1069,22 @@ def registrar_rutas(app):
             )
 
         clientes = query.order_by(Cliente.fecha_registro.desc()).all()
+        ahora = ahora_argentina()
+
+        ingresos_por_cliente = {}
+        estados_qr_por_cliente = {}
+        for c in clientes:
+            ingresos_por_cliente[c.id] = HistorialFidelizacion.query.filter_by(
+                cliente_id=c.id,
+                tipo_lectura='ingreso_socio'
+            ).count()
+
+            inhabilitado, motivo, hasta_dt = _estado_qr_cliente(c, ahora)
+            estados_qr_por_cliente[c.id] = {
+                'inhabilitado': inhabilitado,
+                'motivo': motivo,
+                'hasta': hasta_dt
+            }
 
         totales = {
             'clientes': len(clientes),
@@ -998,17 +1094,112 @@ def registrar_rutas(app):
             ),
             'beneficios_canj': sum(
                 1 for c in clientes for b in c.beneficios if b.estado == 'canjeado'
-            )
+            ),
+            'qr_inhabilitados': sum(1 for v in estados_qr_por_cliente.values() if v['inhabilitado'])
         }
 
         return render_template(
             'admin/fidelizacion.html',
             clientes=clientes,
             totales=totales,
+            ingresos_por_cliente=ingresos_por_cliente,
+            estados_qr_por_cliente=estados_qr_por_cliente,
             q=q
         )
 
-    # --- 4. DESCARGA DE QR (MEMBRESÍA O BENEFICIO) ---
+    # --- 4. INHABILITAR QR DE FIDELIZACIÓN (PERMANENTE O TEMPORAL) ---
+    @app.route('/admin/fidelizacion/inhabilitar/<int:cliente_id>', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def inhabilitar_qr_fidelizacion(cliente_id):
+        cliente = Cliente.query.get_or_404(cliente_id)
+        ahora = ahora_argentina()
+
+        tipo_bloqueo = (request.form.get('tipo_bloqueo') or 'permanente').strip().lower()
+        motivo = (request.form.get('motivo') or '').strip()
+        hasta_dt = None
+
+        if tipo_bloqueo == 'temporal':
+            hasta_str = (request.form.get('inhabilitado_hasta') or '').strip()
+            horas_str = (request.form.get('horas_bloqueo') or '').strip()
+            minutos_str = (request.form.get('minutos_bloqueo') or '').strip()
+
+            if hasta_str:
+                try:
+                    hasta_dt = datetime.strptime(hasta_str, '%Y-%m-%dT%H:%M')
+                except ValueError:
+                    flash('Fecha y hora de finalización inválida.', 'danger')
+                    return redirect(url_for('admin_fidelizacion'))
+            else:
+                try:
+                    horas = int(horas_str) if horas_str else 0
+                    minutos = int(minutos_str) if minutos_str else 0
+                except ValueError:
+                    flash('Horas o minutos inválidos.', 'danger')
+                    return redirect(url_for('admin_fidelizacion'))
+
+                if horas <= 0 and minutos <= 0:
+                    flash('Indicá una fecha/hora de fin o una cantidad de horas/minutos mayor a 0.', 'warning')
+                    return redirect(url_for('admin_fidelizacion'))
+
+                hasta_dt = ahora + timedelta(hours=horas, minutes=minutos)
+
+            if hasta_dt <= ahora:
+                flash('La fecha/hora de finalización debe ser posterior a la hora actual.', 'warning')
+                return redirect(url_for('admin_fidelizacion'))
+
+        if hasattr(cliente, 'qr_inhabilitado'):
+            cliente.qr_inhabilitado = True
+        if hasattr(cliente, 'inhabilitado_hasta'):
+            cliente.inhabilitado_hasta = hasta_dt
+        if hasattr(cliente, 'motivo_inhabilitacion'):
+            cliente.motivo_inhabilitacion = motivo or None
+
+        detalle_hist = (
+            f"QR inhabilitado hasta {hasta_dt.strftime('%d/%m/%Y %H:%M')}"
+            if hasta_dt else "QR inhabilitado de forma indefinida"
+        )
+        if motivo:
+            detalle_hist += f" ({motivo})"
+
+        _registrar_historial_fidelizacion(
+            cliente_id=cliente.id,
+            codigo_escaneado=cliente.codigo_membresia,
+            tipo_lectura='bloqueo_qr',
+            detalle=detalle_hist,
+            fecha=ahora
+        )
+        db.session.commit()
+
+        flash(f'🚫 {detalle_hist} para {cliente.nombre_completo}.', 'warning')
+        return redirect(url_for('admin_fidelizacion'))
+
+    # --- 5. HABILITAR / REACTIVAR QR DE FIDELIZACIÓN ---
+    @app.route('/admin/fidelizacion/habilitar/<int:cliente_id>', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def habilitar_qr_fidelizacion(cliente_id):
+        cliente = Cliente.query.get_or_404(cliente_id)
+        ahora = ahora_argentina()
+
+        if hasattr(cliente, 'qr_inhabilitado'):
+            cliente.qr_inhabilitado = False
+        if hasattr(cliente, 'inhabilitado_hasta'):
+            cliente.inhabilitado_hasta = None
+        if hasattr(cliente, 'motivo_inhabilitacion'):
+            cliente.motivo_inhabilitacion = None
+
+        _registrar_historial_fidelizacion(
+            cliente_id=cliente.id,
+            codigo_escaneado=cliente.codigo_membresia,
+            tipo_lectura='habilitacion_qr',
+            detalle='QR de fidelización habilitado nuevamente',
+            fecha=ahora
+        )
+        db.session.commit()
+
+        flash(f'✅ QR de fidelización habilitado para {cliente.nombre_completo}.', 'success')
+        return redirect(url_for('admin_fidelizacion'))
+
+    # --- 6. DESCARGA DE QR (MEMBRESÍA O BENEFICIO) ---
     @app.route('/admin/fidelizacion/qr/<codigo>')
     @login_required(roles=['admin', 'supervisor'])
     def descargar_qr_fidelizacion(codigo):
@@ -1042,7 +1233,7 @@ def registrar_rutas(app):
             download_name=f"QR_{valor_qr}.png"
         )
 
-    # --- 5. REENVIAR CORREO DE BIENVENIDA CON QR ---
+    # --- 7. REENVIAR CORREO DE BIENVENIDA CON QR ---
     @app.route('/admin/fidelizacion/reenviar-mail/<int:cliente_id>', methods=['POST'])
     @login_required(roles=['admin', 'supervisor'])
     def reenviar_correo_fidelizacion(cliente_id):
@@ -1051,7 +1242,184 @@ def registrar_rutas(app):
         flash(f'Correo reenviado a {cliente.email} ({cliente.nombre_completo}).', 'success')
         return redirect(url_for('admin_fidelizacion'))
 
-    # --- 3. CARGA DE LISTA DE CUMPLEAÑOS (AUTOGESTIÓN) ---
+    # --- 8. VALIDACIÓN Y CANJE EN ESCANEO (SIN LÍMITE HORARIO + ESTADÍSTICA) ---
+    @app.route('/api/fidelizacion/validar', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor', 'portero'])
+    def api_validar_fidelizacion():
+        data = request.get_json(silent=True) or request.form
+        codigo = (data.get('codigo') or '').strip().upper()
+
+        if not codigo:
+            return jsonify({'ok': False, 'error': 'Código QR vacío.'}), 400
+
+        ahora = ahora_argentina()
+
+        # 1. Buscar código de beneficio en pasaporte (sin restricción de horario)
+        beneficio = BeneficioPasaporte.query.filter(
+            db.func.upper(BeneficioPasaporte.codigo_beneficio) == codigo
+        ).first()
+
+        if beneficio:
+            cliente = beneficio.cliente
+            inhabilitado, motivo_bloqueo, hasta_dt = _estado_qr_cliente(cliente, ahora)
+
+            if inhabilitado:
+                _registrar_historial_fidelizacion(
+                    cliente_id=cliente.id,
+                    codigo_escaneado=beneficio.codigo_beneficio,
+                    tipo_lectura='rechazo_inhabilitado',
+                    detalle=f"Intento de uso de beneficio con QR inhabilitado ({motivo_bloqueo})",
+                    beneficio_id=beneficio.id,
+                    fecha=ahora
+                )
+                db.session.commit()
+                return jsonify({
+                    'ok': False,
+                    'inhabilitado': True,
+                    'error': motivo_bloqueo,
+                    'inhabilitado_hasta': hasta_dt.strftime('%d/%m/%Y %H:%M') if hasta_dt else None
+                }), 403
+
+            _registrar_historial_fidelizacion(
+                cliente_id=cliente.id,
+                codigo_escaneado=beneficio.codigo_beneficio,
+                tipo_lectura='consulta_beneficio',
+                detalle=f"Escaneo sin límite horario de beneficio: {beneficio.titulo} ({beneficio.estado})",
+                beneficio_id=beneficio.id,
+                fecha=ahora
+            )
+            db.session.commit()
+
+            total_ingresos = HistorialFidelizacion.query.filter_by(
+                cliente_id=cliente.id,
+                tipo_lectura='ingreso_socio'
+            ).count()
+
+            return jsonify({
+                'ok': True,
+                'tipo': 'beneficio',
+                'valido': beneficio.estado == 'disponible',
+                'beneficio': {
+                    'id': beneficio.id,
+                    'titulo': beneficio.titulo,
+                    'codigo_beneficio': beneficio.codigo_beneficio,
+                    'estado': beneficio.estado,
+                    'fecha_canje': beneficio.fecha_canje.strftime('%d/%m/%Y %H:%M') if beneficio.fecha_canje else None
+                },
+                'cliente': {
+                    'id': cliente.id,
+                    'nombre_completo': cliente.nombre_completo,
+                    'dni': cliente.dni,
+                    'codigo_membresia': cliente.codigo_membresia,
+                    'puntos': cliente.puntos or 0,
+                    'foto_selfie': cliente.foto_selfie,
+                    'total_ingresos': total_ingresos,
+                    'qr_inhabilitado': False
+                }
+            })
+
+        # 2. Buscar código de membresía de socio (sin restricción de horario)
+        cliente = Cliente.query.filter(
+            db.func.upper(Cliente.codigo_membresia) == codigo
+        ).first()
+
+        if cliente:
+            inhabilitado, motivo_bloqueo, hasta_dt = _estado_qr_cliente(cliente, ahora)
+
+            if inhabilitado:
+                _registrar_historial_fidelizacion(
+                    cliente_id=cliente.id,
+                    codigo_escaneado=cliente.codigo_membresia,
+                    tipo_lectura='rechazo_inhabilitado',
+                    detalle=f"Intento de ingreso con QR inhabilitado ({motivo_bloqueo})",
+                    fecha=ahora
+                )
+                db.session.commit()
+                return jsonify({
+                    'ok': False,
+                    'inhabilitado': True,
+                    'error': motivo_bloqueo,
+                    'inhabilitado_hasta': hasta_dt.strftime('%d/%m/%Y %H:%M') if hasta_dt else None
+                }), 403
+
+            _registrar_historial_fidelizacion(
+                cliente_id=cliente.id,
+                codigo_escaneado=cliente.codigo_membresia,
+                tipo_lectura='ingreso_socio',
+                detalle='Ingreso/validación de socio sin límite horario',
+                fecha=ahora
+            )
+            db.session.commit()
+
+            total_ingresos = HistorialFidelizacion.query.filter_by(
+                cliente_id=cliente.id,
+                tipo_lectura='ingreso_socio'
+            ).count()
+
+            beneficios_disp = [
+                {
+                    'id': b.id,
+                    'titulo': b.titulo,
+                    'codigo_beneficio': b.codigo_beneficio,
+                    'estado': b.estado
+                }
+                for b in cliente.beneficios if b.estado == 'disponible'
+            ]
+
+            return jsonify({
+                'ok': True,
+                'tipo': 'membresia',
+                'valido': True,
+                'cliente': {
+                    'id': cliente.id,
+                    'nombre_completo': cliente.nombre_completo,
+                    'dni': cliente.dni,
+                    'codigo_membresia': cliente.codigo_membresia,
+                    'puntos': cliente.puntos or 0,
+                    'foto_selfie': cliente.foto_selfie,
+                    'total_ingresos': total_ingresos,
+                    'ultimo_ingreso': ahora.strftime('%d/%m/%Y %H:%M'),
+                    'qr_inhabilitado': False
+                },
+                'beneficios_disponibles': beneficios_disp
+            })
+
+        return jsonify({'ok': False, 'error': 'Código QR no encontrado en pases ni fidelización.'}), 404
+
+    @app.route('/api/fidelizacion/canjear-beneficio/<int:beneficio_id>', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor', 'portero'])
+    def api_canjear_beneficio_fidelizacion(beneficio_id):
+        beneficio = BeneficioPasaporte.query.get_or_404(beneficio_id)
+        ahora = ahora_argentina()
+
+        inhabilitado, motivo_bloqueo, _ = _estado_qr_cliente(beneficio.cliente, ahora)
+        if inhabilitado:
+            return jsonify({'ok': False, 'error': motivo_bloqueo}), 403
+
+        if beneficio.estado == 'canjeado':
+            return jsonify({'ok': False, 'error': 'Este beneficio ya fue canjeado.'}), 400
+
+        beneficio.estado = 'canjeado'
+        beneficio.fecha_canje = ahora
+
+        _registrar_historial_fidelizacion(
+            cliente_id=beneficio.cliente_id,
+            codigo_escaneado=beneficio.codigo_beneficio,
+            tipo_lectura='canje_beneficio',
+            detalle=f"Canje confirmado sin límite horario: {beneficio.titulo}",
+            beneficio_id=beneficio.id,
+            fecha=ahora
+        )
+        db.session.commit()
+
+        return jsonify({
+            'ok': True,
+            'mensaje': f"Beneficio '{beneficio.titulo}' canjeado correctamente.",
+            'estado': beneficio.estado,
+            'fecha_canje': beneficio.fecha_canje.strftime('%d/%m/%Y %H:%M')
+        })
+
+    # --- 9. CARGA DE LISTA DE CUMPLEAÑOS (AUTOGESTIÓN) ---
     @app.route('/fidelizacion/cumpleanos/invitados', methods=['POST'])
     def guardar_invitados_cumple():
         cliente_id = request.form.get('cliente_id')
@@ -1098,7 +1466,6 @@ def registrar_rutas(app):
                 if ev_actual:
                     config.evento_id = ev_actual.id
 
-            # Rango de fechas habilitadas (Mes/Día)
             ini_m = int(request.form.get('ini_mes', 1))
             ini_d = int(request.form.get('ini_dia', 1))
             fin_m = int(request.form.get('fin_mes', 12))
@@ -1107,7 +1474,6 @@ def registrar_rutas(app):
             config.fecha_inicio_cumple = date(2024, ini_m, ini_d)
             config.fecha_fin_cumple = date(2024, fin_m, fin_d)
 
-            # Vencimiento normalizado en hora de Argentina (naive para MySQL DATETIME)
             vence_str = request.form.get('vence_el')
             if vence_str:
                 config.vence_el = datetime.strptime(vence_str, '%Y-%m-%dT%H:%M')
@@ -1136,7 +1502,7 @@ def registrar_rutas(app):
             db.session.add(config)
             db.session.commit()
 
-        # 3. Filtro por Evento (por defecto el evento actual; puede elegirse otro o 'todos')
+        # 3. Filtro por Evento
         q = request.args.get('q', '').strip()
         filtro_estado = request.args.get('estado', 'todos')
         evento_param = request.args.get('evento_id', '').strip()

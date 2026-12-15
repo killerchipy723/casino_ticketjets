@@ -197,3 +197,22 @@ class CumpleanosAmigo(db.Model):
     dni = db.Column(db.String(20))
     ingresado = db.Column(db.Boolean, default=False)
     fecha_ingreso = db.Column(db.DateTime)
+
+#---------------------- MODELO PARA FIDELIZACION REGISTRO Y ESCANEROO ------------------------
+class HistorialFidelizacion(db.Model):
+    __tablename__ = 'historial_fidelizacion'
+    id = db.Column(db.Integer, primary_key=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=False, index=True)
+    beneficio_id = db.Column(db.Integer, db.ForeignKey('beneficios_pasaporte.id'), nullable=True)
+    evento_id = db.Column(db.Integer, db.ForeignKey('eventos.id'), nullable=True)
+    operador_id = db.Column(db.Integer, db.ForeignKey('usuarios.id'), nullable=True)
+
+    codigo_escaneado = db.Column(db.String(60), nullable=False)
+    tipo_lectura = db.Column(db.String(30), nullable=False, default='ingreso_socio')  # 'ingreso_socio', 'consulta_beneficio', 'canje_beneficio'
+    detalle = db.Column(db.String(200), nullable=True)
+    fecha_registro = db.Column(db.DateTime, default=datetime.now, index=True)
+
+    cliente = db.relationship('Cliente', backref=db.backref('historial_accesos', lazy=True, order_by='HistorialFidelizacion.fecha_registro.desc()'))
+    beneficio = db.relationship('BeneficioPasaporte', backref=db.backref('movimientos', lazy=True))
+    evento = db.relationship('Evento', backref=db.backref('accesos_fidelizacion', lazy=True))
+    operador = db.relationship('Usuario', backref=db.backref('validaciones_fidelizacion', lazy=True))
