@@ -228,3 +228,33 @@ class HistorialFidelizacion(db.Model):
     )
     beneficio = db.relationship('BeneficioPasaporte', backref=db.backref('movimientos', lazy=True))
     evento = db.relationship('Evento', backref=db.backref('accesos_fidelizacion', lazy=True))
+
+# --- PASE VIP POR LISTA DE AMIGOS (INDEPENDIENTE DE CUMPLEAÑOS) ---
+class ListaAmigosPase(db.Model):
+    __tablename__ = 'lista_amigos_pases'
+    id = db.Column(db.Integer, primary_key=True)
+    evento_id = db.Column(db.Integer, db.ForeignKey('eventos.id'), nullable=True)
+    titular_nombre = db.Column(db.String(120), nullable=False)
+    titular_dni = db.Column(db.String(20), nullable=False, index=True)
+    titular_whatsapp = db.Column(db.String(30), nullable=False)
+    codigo_qr = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    valido_hasta = db.Column(db.DateTime, nullable=False)
+    fecha_creacion = db.Column(db.DateTime, default=datetime.now)
+
+    evento = db.relationship('Evento', backref=db.backref('listas_amigos', lazy=True))
+    amigos = db.relationship(
+        'ListaAmigoInvitado',
+        backref='pase',
+        cascade='all, delete-orphan',
+        lazy=True,
+        order_by='ListaAmigoInvitado.id.asc()'
+    )
+
+
+class ListaAmigoInvitado(db.Model):
+    __tablename__ = 'lista_amigos_invitados'
+    id = db.Column(db.Integer, primary_key=True)
+    pase_id = db.Column(db.Integer, db.ForeignKey('lista_amigos_pases.id'), nullable=False)
+    nombre_completo = db.Column(db.String(120), nullable=False)
+    ingresado = db.Column(db.Boolean, default=False, nullable=False)
+    fecha_ingreso = db.Column(db.DateTime, nullable=True)

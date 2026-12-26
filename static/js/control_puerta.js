@@ -56,6 +56,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (codigoNormalizado.startsWith('CUMP-')) {
             return `/portero/cumpleanos?codigo_qr=${encodeURIComponent(codigoNormalizado)}`;
         }
+        if (codigoNormalizado.startsWith('LISTA-')) {
+            return `/portero/lista?codigo_qr=${encodeURIComponent(codigoNormalizado)}`;
+        }
         return `/admin/validar/${encodeURIComponent(codigoLimpio)}`;
     }
 

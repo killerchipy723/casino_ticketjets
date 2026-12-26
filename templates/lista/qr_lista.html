@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Lista VIP - ANANA CLUB</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #08080c;
+            color: #ffffff;
+            font-family: 'Montserrat', sans-serif;
+            min-height: 100vh;
+            padding: 24px 12px;
+        }
+        .pase-vip-card {
+            background: linear-gradient(180deg, #161622 0%, #0e0e15 100%);
+            border: 2px solid #d4af37;
+            border-radius: 20px;
+            box-shadow: 0 0 40px rgba(212, 175, 55, 0.2);
+            max-width: 480px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+        .text-gold { color: #d4af37 !important; }
+        .qr-frame {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 14px;
+            display: inline-block;
+            border: 3px solid #d4af37;
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+        }
+        .aviso-validez-rojo {
+            color: #ff2e2e !important;
+            font-weight: 900 !important;
+        }
+        .amigo-item {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 8px 12px;
+        }
+        @media print {
+            body { background: #ffffff; color: #000000; padding: 0; }
+            .no-print { display: none !important; }
+            .pase-vip-card { box-shadow: none; border-color: #000000; background: #ffffff; color: #000000; }
+            .amigo-item { color: #000000; border-color: #cccccc; background: #f9f9f9; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="pase-vip-card text-center">
+    <!-- LOGO OFICIAL ANANA CLUB -->
+    <div class="mb-2">
+        <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
+             alt="ANANA CLUB"
+             style="max-height: 68px; width: auto; object-fit: contain; filter: drop-shadow(0 0 10px rgba(212, 175, 55, 0.4));">
+    </div>
+
+    <div class="small text-uppercase tracking-wider text-gold fw-bold mb-1">
+        PASE VIP • LISTA DE AMIGOS
+    </div>
+    <h5 class="fw-black text-white mb-2">
+        {{ evento.nombre if evento else 'ANANA CLUB' }}
+    </h5>
+
+    <!-- FECHA Y HORA DE VALIDEZ EN ROJO Y NEGRITA -->
+    <div class="p-2 mb-3 rounded bg-black bg-opacity-50 border border-danger border-opacity-50">
+        <span class="aviso-validez-rojo small">
+            El beneficio será válido hasta la {{ valido_hasta_texto }}
+        </span>
+    </div>
+
+    {% if not qr_vigente %}
+        <div class="alert alert-danger py-2 small fw-bold">
+            ⚠️ Este QR se encuentra vencido o fuera de vigencia.
+        </div>
+    {% endif %}
+
+    <!-- QR PROFESIONAL -->
+    <div class="my-3">
+        <div class="qr-frame">
+            <img src="data:image/png;base64,{{ qr_base64 }}"
+                 alt="QR Lista {{ pase.codigo_qr }}"
+                 style="width: 195px; height: 195px; display: block;">
+        </div>
+        <div class="mt-2 small text-white-50">
+            Código: <strong class="text-gold">{{ pase.codigo_qr }}</strong>
+        </div>
+    </div>
+
+    <!-- DATOS DEL TITULAR -->
+    <div class="text-start bg-black bg-opacity-40 p-3 rounded border border-secondary border-opacity-25 mb-3 small">
+        <div><strong>Titular:</strong> <span class="text-gold fw-bold">{{ pase.titular_nombre }}</span></div>
+        <div><strong>DNI:</strong> {{ pase.titular_dni }}</div>
+        <div>
+            <strong>Saldo de amigos por pasar:</strong>
+            <span class="badge bg-warning text-dark fw-bold">{{ faltan_ingresar }} de {{ total_amigos }}</span>
+        </div>
+    </div>
+
+    <!-- LISTA DE AMIGOS -->
+    <div class="text-start mb-3">
+        <div class="small fw-bold text-gold mb-2">
+            Amigos en la lista ({{ total_amigos }}):
+        </div>
+        <div class="d-flex flex-column gap-2">
+            {% for amigo in pase.amigos %}
+                <div class="amigo-item d-flex justify-content-between align-items-center small">
+                    <span class="fw-bold">{{ loop.index }}. {{ amigo.nombre_completo }}</span>
+                    {% if amigo.ingresado %}
+                        <span class="badge bg-success">Ingresó</span>
+                    {% else %}
+                        <span class="badge bg-secondary">Pendiente</span>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="d-grid gap-2 no-print">
+        <button type="button" onclick="window.print()" class="btn btn-gold">
+            🖨️ Guardar / Imprimir QR
+        </button>
+        <a href="/lista" class="btn btn-outline-light btn-sm">
+            Crear otra lista
+        </a>
+    </div>
+</div>
+
+</body>
+</html>

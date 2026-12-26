@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portería Lista de Amigos - ANANA CLUB</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #08080c;
+            color: #ffffff;
+            font-family: 'Montserrat', sans-serif;
+            min-height: 100vh;
+            padding: 24px 12px;
+        }
+        .card-portero {
+            background: #12121a;
+            border: 1px solid #d4af37;
+            border-radius: 16px;
+            max-width: 520px;
+            margin: 0 auto;
+            padding: 24px;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.85);
+        }
+        .text-gold { color: #d4af37 !important; }
+        .btn-gold {
+            background: linear-gradient(45deg, #d4af37, #f9e076, #b38728);
+            border: none;
+            color: #000000;
+            font-weight: 800;
+            text-transform: uppercase;
+            border-radius: 50px;
+            padding: 11px 18px;
+        }
+        .aviso-validez-rojo {
+            color: #ff2e2e !important;
+            font-weight: 900 !important;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card-portero">
+    <div class="text-center mb-3">
+        <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
+             alt="ANANA CLUB"
+             style="max-height: 58px; width: auto; object-fit: contain;">
+        <h5 class="text-gold fw-bold mt-2 mb-0">CONTROL EN PUERTA • LISTA VIP</h5>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ 'warning' if category == 'warning' else ('danger' if category == 'danger' else 'success') }} py-2 small">
+            {{ message }}
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="GET" action="/portero/lista" class="mb-3">
+        <div class="input-group input-group-sm">
+            <input type="text" name="codigo_qr" value="{{ codigo }}"
+                   class="form-control bg-dark text-white border-secondary"
+                   placeholder="LISTA-XXXXXXXX" required>
+            <button type="submit" class="btn btn-outline-warning fw-bold">Buscar</button>
+        </div>
+    </form>
+
+    {% if pase %}
+        <div class="p-2 mb-3 rounded bg-black bg-opacity-50 border border-danger border-opacity-50 text-center">
+            <span class="aviso-validez-rojo small">
+                El beneficio será válido hasta la {{ valido_hasta_texto }}
+            </span>
+        </div>
+
+        <div class="bg-dark p-3 rounded border border-secondary mb-3 small">
+            <div><strong>Evento:</strong> <span class="text-gold">{{ evento.nombre if evento else 'Sin evento' }}</span></div>
+            <div><strong>Titular:</strong> {{ pase.titular_nombre }} (DNI {{ pase.titular_dni }})</div>
+            <div class="mt-2">
+                <strong>Faltan pasar:</strong>
+                <span class="badge bg-warning text-dark fs-6">{{ faltan_ingresar }}</span>
+                <span class="text-white-50">de {{ total_amigos }} amigos ({{ ingresados_count }} ya ingresaron)</span>
+            </div>
+        </div>
+
+        {% if not qr_vigente %}
+            <div class="alert alert-danger small fw-bold text-center">
+                ⛔ Pase vencido o fuera de vigencia. No se puede autorizar ingreso.
+            </div>
+        {% else %}
+            <form method="POST" action="/portero/lista">
+                <input type="hidden" name="accion" value="autorizar_seleccion">
+                <input type="hidden" name="pase_id" value="{{ pase.id }}">
+
+                <div class="mb-2 d-flex justify-content-between align-items-center">
+                    <span class="small fw-bold text-gold">Seleccioná quiénes pasan ahora:</span>
+                    <button type="button" id="btnMarcarPendientes" class="btn btn-outline-secondary btn-sm py-0 px-2">
+                        Marcar pendientes
+                    </button>
+                </div>
+
+                <div class="list-group mb-3">
+                    {% for amigo in pase.amigos %}
+                        <label class="list-group-item bg-dark text-white border-secondary d-flex justify-content-between align-items-center">
+                            <div class="form-check m-0">
+                                <input class="form-check-input amigo-checkbox"
+                                       type="checkbox"
+                                       name="amigos_ids"
+                                       value="{{ amigo.id }}"
+                                       {% if amigo.ingresado %}checked disabled{% endif %}>
+                                <span class="form-check-label fw-bold small ms-1">
+                                    {{ loop.index }}. {{ amigo.nombre_completo }}
+                                </span>
+                            </div>
+                            {% if amigo.ingresado %}
+                                <span class="badge bg-success">Ya ingresó</span>
+                            {% else %}
+                                <span class="badge bg-warning text-dark">Pendiente</span>
+                            {% endif %}
+                        </label>
+                    {% endfor %}
+                </div>
+
+                <button type="submit" class="btn btn-gold w-100">
+                    ✅ Autorizar Ingreso Seleccionados
+                </button>
+            </form>
+        {% endif %}
+    {% endif %}
+
+    <div class="mt-3 text-center">
+        <a href="/admin/escaneo" class="btn btn-outline-light btn-sm w-100">📷 Volver al Escáner</a>
+    </div>
+</div>
+
+<script>
+(function () {
+    const btnMarcar = document.getElementById('btnMarcarPendientes');
+    if (btnMarcar) {
+        btnMarcar.addEventListener('click', function () {
+            document.querySelectorAll('.amigo-checkbox:not(:disabled)').forEach((chk) => {
+                chk.checked = true;
+            });
+        });
+    }
+})();
+</script>
+</body>
+</html>

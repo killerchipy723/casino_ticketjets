@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista VIP de Amigos - ANANA CLUB</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #08080c;
+            color: #ffffff;
+            font-family: 'Montserrat', sans-serif;
+            min-height: 100vh;
+            padding: 24px 12px;
+        }
+        .card-anana {
+            background: #12121a;
+            border: 1px solid #d4af37;
+            border-radius: 16px;
+            box-shadow: 0 0 35px rgba(212, 175, 55, 0.14);
+            max-width: 540px;
+            margin: 0 auto;
+            padding: 26px;
+        }
+        .text-gold { color: #d4af37 !important; }
+        .btn-gold {
+            background: linear-gradient(45deg, #d4af37, #f9e076, #b38728);
+            border: none;
+            color: #000000;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-radius: 50px;
+            padding: 11px 20px;
+        }
+        .form-control.mayus { text-transform: uppercase; }
+        .modal-content.modal-anana {
+            background-color: #12121a;
+            color: #ffffff;
+            border: 1px solid #d4af37;
+            border-radius: 16px;
+        }
+        .badge-evento {
+            background: rgba(212, 175, 55, 0.15);
+            border: 1px solid rgba(212, 175, 55, 0.5);
+            color: #f9e076;
+            border-radius: 999px;
+            padding: 6px 14px;
+            font-weight: 700;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="card-anana">
+    <div class="text-center mb-3">
+        <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
+             alt="ANANA CLUB"
+             style="max-height: 64px; width: auto; object-fit: contain; filter: drop-shadow(0 0 8px rgba(212, 175, 55, 0.35));">
+    </div>
+
+    <div class="text-center mb-3">
+        <h4 class="text-gold fw-black mb-2">PASE VIP — LISTA DE AMIGOS</h4>
+        {% if evento_activo %}
+            <div class="badge-evento d-inline-block">
+                🎉 Evento Activo: {{ evento_activo.nombre }}
+            </div>
+            <div class="small text-white-50 mt-2">
+                Válido hasta: <strong class="text-white">{{ evento_activo.fecha_fin.strftime('%d/%m/%Y %H:%M hs') }}</strong>
+            </div>
+        {% else %}
+            <div class="alert alert-danger py-2 small mb-0">No hay un evento activo en este momento.</div>
+        {% endif %}
+    </div>
+
+    {% if evento_vencido %}
+        <div class="alert alert-warning text-dark fw-bold small text-center mt-3">
+            ⚠️ {{ motivo_vencido or 'El evento actual ya finalizó o no está disponible.' }}
+        </div>
+    {% else %}
+        <form id="formTitularLista" class="mt-3">
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-gold">Nombre completo</label>
+                <input type="text" id="titularNombre" class="form-control bg-dark text-white border-secondary mayus"
+                       placeholder="EJ: JUAN PEREZ" required>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-gold">DNI</label>
+                <input type="text" id="titularDni" class="form-control bg-dark text-white border-secondary"
+                       inputmode="numeric" placeholder="Sin puntos ni espacios" required>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label small fw-bold text-gold">WhatsApp</label>
+                <input type="text" id="titularWhatsapp" class="form-control bg-dark text-white border-secondary"
+                       inputmode="tel" placeholder="Ej: 3876123456" required>
+            </div>
+
+            <button type="submit" class="btn btn-gold w-100">
+                Registrar y Cargar Amigos →
+            </button>
+        </form>
+    {% endif %}
+</div>
+
+<!-- MODAL DE LISTA DE AMIGOS -->
+<div class="modal fade" id="modalListaAmigos" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content modal-anana">
+            <div class="modal-header border-secondary">
+                <div>
+                    <h5 class="modal-title text-gold fw-bold mb-0">Lista de Amigos</h5>
+                    <small class="text-info fw-bold" id="subtituloEventoModal">
+                        Evento: {{ evento_activo.nombre if evento_activo else '' }}
+                    </small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+
+            <div class="modal-body">
+                <p class="small text-white-50 mb-3">
+                    Ingresá el nombre de cada amigo en su casillero (se guardará en mayúsculas).
+                </p>
+
+                <div id="contenedorInputsAmigos" class="d-flex flex-column gap-2"></div>
+
+                <div class="mt-3">
+                    <button type="button" id="btnAgregarAmigo" class="btn btn-outline-warning btn-sm w-100 fw-bold">
+                        + Agregar más amigos
+                    </button>
+                </div>
+
+                <div id="alertaModalLista" class="alert alert-danger small mt-3 mb-0 d-none"></div>
+            </div>
+
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-outline-light btn-sm" data-bs-dismiss="modal">Volver</button>
+                <button type="button" id="btnGenerarListaFinal" class="btn btn-gold btn-sm px-4">
+                    Generar Lista
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+(function () {
+    const formTitular = document.getElementById('formTitularLista');
+    const inputNombre = document.getElementById('titularNombre');
+    const inputDni = document.getElementById('titularDni');
+    const inputWhatsapp = document.getElementById('titularWhatsapp');
+    const contenedorAmigos = document.getElementById('contenedorInputsAmigos');
+    const btnAgregarAmigo = document.getElementById('btnAgregarAmigo');
+    const btnGenerarListaFinal = document.getElementById('btnGenerarListaFinal');
+    const alertaModal = document.getElementById('alertaModalLista');
+    const modalEl = document.getElementById('modalListaAmigos');
+    const modalInstance = modalEl ? new bootstrap.Modal(modalEl) : null;
+
+    let contadorAmigos = 0;
+
+    if (inputNombre) {
+        inputNombre.addEventListener('input', function () {
+            this.value = this.value.toUpperCase();
+        });
+    }
+
+    function crearInputAmigo(numero) {
+        const div = document.createElement('div');
+        div.className = 'input-group input-group-sm';
+        div.innerHTML = `
+            <span class="input-group-text bg-dark text-gold border-secondary fw-bold">${numero}</span>
+            <input type="text"
+                   class="form-control bg-dark text-white border-secondary amigo-nombre-input"
+                   style="text-transform: uppercase;"
+                   placeholder="Nombre y apellido del amigo ${numero}">
+        `;
+        const inp = div.querySelector('input');
+        inp.addEventListener('input', function () {
+            this.value = this.value.toUpperCase();
+        });
+        return div;
+    }
+
+    function inicializarCincoInputs() {
+        contenedorAmigos.innerHTML = '';
+        contadorAmigos = 0;
+        for (let i = 1; i <= 5; i++) {
+            contadorAmigos++;
+            contenedorAmigos.appendChild(crearInputAmigo(contadorAmigos));
+        }
+    }
+
+    if (btnAgregarAmigo) {
+        btnAgregarAmigo.addEventListener('click', function () {
+            contadorAmigos++;
+            contenedorAmigos.appendChild(crearInputAmigo(contadorAmigos));
+            const inputs = contenedorAmigos.querySelectorAll('.amigo-nombre-input');
+            if (inputs.length > 0) {
+                inputs[inputs.length - 1].focus();
+            }
+        });
+    }
+
+    if (formTitular) {
+        formTitular.addEventListener('submit', function (e) {
+            e.preventDefault();
+            inputNombre.value = (inputNombre.value || '').trim().toUpperCase();
+            if (!inputNombre.value || !inputDni.value.trim() || !inputWhatsapp.value.trim()) {
+                return;
+            }
+            if (alertaModal) {
+                alertaModal.classList.add('d-none');
+                alertaModal.textContent = '';
+            }
+            if (contenedorAmigos.children.length === 0) {
+                inicializarCincoInputs();
+            }
+            if (modalInstance) {
+                modalInstance.show();
+            }
+        });
+    }
+
+    if (btnGenerarListaFinal) {
+        btnGenerarListaFinal.addEventListener('click', async function () {
+            const amigos = Array.from(document.querySelectorAll('.amigo-nombre-input'))
+                .map((el) => (el.value || '').trim().toUpperCase())
+                .filter((val) => val.length > 0);
+
+            if (amigos.length === 0) {
+                alertaModal.textContent = 'Ingresá al menos un amigo antes de generar la lista.';
+                alertaModal.classList.remove('d-none');
+                return;
+            }
+
+            alertaModal.classList.add('d-none');
+            btnGenerarListaFinal.disabled = true;
+            btnGenerarListaFinal.textContent = 'Generando...';
+
+            try {
+                const res = await fetch('/api/lista/generar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        titular_nombre: (inputNombre.value || '').trim().toUpperCase(),
+                        titular_dni: (inputDni.value || '').trim(),
+                        titular_whatsapp: (inputWhatsapp.value || '').trim(),
+                        amigos: amigos
+                    })
+                });
+                const data = await res.json();
+
+                if (res.ok && data.ok && data.url_qr) {
+                    window.location.href = data.url_qr;
+                } else {
+                    alertaModal.textContent = data.error || 'No se pudo generar la lista.';
+                    alertaModal.classList.remove('d-none');
+                    btnGenerarListaFinal.disabled = false;
+                    btnGenerarListaFinal.textContent = 'Generar Lista';
+                }
+            } catch (_) {
+                alertaModal.textContent = 'Error de conexión al generar el QR.';
+                alertaModal.classList.remove('d-none');
+                btnGenerarListaFinal.disabled = false;
+                btnGenerarListaFinal.textContent = 'Generar Lista';
+            }
+        });
+    }
+
+    inicializarCincoInputs();
+})();
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@ from models import (
     Evento, Cliente, Premio, Ganador, Usuario, TicketQR,
     HistorialCanje, BeneficioPasaporte, InvitadoCumpleanios,
     CumpleanosConfig, CumpleanosRegistro, CumpleanosAmigo,
-    HistorialFidelizacion
+    HistorialFidelizacion,ListaAmigosPase, ListaAmigoInvitado
 )
 from datetime import datetime, timedelta, date, time
 from functools import wraps
@@ -1806,6 +1806,208 @@ def registrar_rutas(app):
             mimetype='application/pdf'
         )
 
+# ==========================================
+    # 🎉 PASE VIP POR LISTA DE AMIGOS (/lista)
+    # ==========================================
+    def _obtener_evento_vigente_lista():
+        evento = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
+        if not evento:
+            evento = Evento.query.filter_by(estado='activo').order_by(Evento.fecha_inicio.desc()).first()
+        return evento
+
+    @app.route('/lista', methods=['GET'])
+    def vista_lista_amigos():
+        evento_activo = _obtener_evento_vigente_lista()
+        evento_vencido = False
+        motivo_vencido = ""
+
+        if not evento_activo:
+            evento_vencido = True
+            motivo_vencido = "No hay un evento activo configurado en este momento."
+        else:
+            evento_vencido, motivo_vencido = evento_esta_vencido(evento_activo)
+
+        return render_template(
+            'lista/registro_lista.html',
+            evento_activo=evento_activo,
+            evento_vencido=evento_vencido,
+            motivo_vencido=motivo_vencido
+        )
+
+    @app.route('/api/lista/generar', methods=['POST'])
+    def api_generar_lista_amigos():
+        evento_activo = _obtener_evento_vigente_lista()
+        if not evento_activo:
+            return jsonify({'ok': False, 'error': 'No hay un evento activo disponible.'}), 400
+
+        vencido, motivo = evento_esta_vencido(evento_activo)
+        if vencido:
+            return jsonify({'ok': False, 'error': motivo}), 400
+
+        datos = request.get_json(silent=True) or request.form
+
+        titular_nombre = (datos.get('titular_nombre') or '').strip().upper()
+        titular_dni = ''.join(filter(str.isdigit, (datos.get('titular_dni') or '').strip()))
+        titular_whatsapp = ''.join(filter(str.isdigit, (datos.get('titular_whatsapp') or '').strip()))
+        amigos_raw = datos.get('amigos') or []
+
+        if not titular_nombre or not titular_dni or not titular_whatsapp:
+            return jsonify({
+                'ok': False,
+                'error': 'Completá nombre completo, DNI y WhatsApp.'
+            }), 400
+
+        if not isinstance(amigos_raw, list):
+            amigos_raw = [amigos_raw]
+
+        amigos_limpios = []
+        vistos = set()
+        for item in amigos_raw:
+            nombre_amigo = (str(item or '')).strip().upper()
+            if nombre_amigo and nombre_amigo not in vistos:
+                vistos.add(nombre_amigo)
+                amigos_limpios.append(nombre_amigo)
+
+        if not amigos_limpios:
+            return jsonify({
+                'ok': False,
+                'error': 'Ingresá al menos un amigo en la lista.'
+            }), 400
+
+        codigo_qr = f"LISTA-{uuid.uuid4().hex[:8].upper()}"
+        valido_hasta = evento_activo.fecha_fin
+
+        nuevo_pase = ListaAmigosPase(
+            evento_id=evento_activo.id,
+            titular_nombre=titular_nombre,
+            titular_dni=titular_dni,
+            titular_whatsapp=titular_whatsapp,
+            codigo_qr=codigo_qr,
+            valido_hasta=valido_hasta
+        )
+        db.session.add(nuevo_pase)
+        db.session.flush()
+
+        for nombre_amigo in amigos_limpios:
+            db.session.add(ListaAmigoInvitado(
+                pase_id=nuevo_pase.id,
+                nombre_completo=nombre_amigo,
+                ingresado=False
+            ))
+
+        db.session.commit()
+
+        return jsonify({
+            'ok': True,
+            'codigo_qr': codigo_qr,
+            'url_qr': url_for('ver_qr_lista_amigos', codigo_qr=codigo_qr)
+        })
+
+    @app.route('/lista/qr/<codigo_qr>', methods=['GET'])
+    def ver_qr_lista_amigos(codigo_qr):
+        pase = ListaAmigosPase.query.filter_by(codigo_qr=codigo_qr.strip().upper()).first_or_404()
+        evento = pase.evento
+        ahora = ahora_argentina()
+
+        valido_hasta_dt = pase.valido_hasta
+        if evento and evento.fecha_fin:
+            valido_hasta_dt = evento.fecha_fin
+
+        qr_vigente = bool(valido_hasta_dt and ahora <= valido_hasta_dt)
+        if evento and evento.estado != 'activo':
+            qr_vigente = False
+
+        # Generamos QR en base64 apuntando a la ruta de portero para facilitar escaneo móvil
+        url_escaneo = url_for('portero_lista_amigos', codigo_qr=pase.codigo_qr, _external=True)
+        qr_img = qrcode.make(url_escaneo)
+        buf = io.BytesIO()
+        qr_img.save(buf, format='PNG')
+        qr_base64 = base64.b64encode(buf.getvalue()).decode('utf-8')
+
+        total_amigos = len(pase.amigos)
+        ingresados_count = sum(1 for a in pase.amigos if a.ingresado)
+        faltan_ingresar = max(total_amigos - ingresados_count, 0)
+
+        return render_template(
+            'lista/qr_lista.html',
+            pase=pase,
+            evento=evento,
+            qr_base64=qr_base64,
+            qr_vigente=qr_vigente,
+            valido_hasta_texto=valido_hasta_dt.strftime('%d/%m/%Y a las %H:%M hs') if valido_hasta_dt else '-',
+            total_amigos=total_amigos,
+            ingresados_count=ingresados_count,
+            faltan_ingresar=faltan_ingresar
+        )
+
+    @app.route('/portero/lista', methods=['GET', 'POST'])
+    @login_required(roles=['admin', 'supervisor', 'portero'])
+    def portero_lista_amigos():
+        codigo = (request.values.get('codigo_qr') or request.values.get('codigo') or '').strip().upper()
+        pase = None
+        evento = None
+        qr_vigente = False
+        valido_hasta_dt = None
+
+        if codigo:
+            pase = ListaAmigosPase.query.filter_by(codigo_qr=codigo).first()
+            if not pase:
+                flash('Código QR de lista de amigos no encontrado.', 'danger')
+            else:
+                evento = pase.evento
+                ahora = ahora_argentina()
+                valido_hasta_dt = evento.fecha_fin if (evento and evento.fecha_fin) else pase.valido_hasta
+                qr_vigente = bool(valido_hasta_dt and ahora <= valido_hasta_dt)
+                if evento and evento.estado != 'activo':
+                    qr_vigente = False
+
+        if request.method == 'POST' and request.form.get('accion') == 'autorizar_seleccion':
+            pase_id = int(request.form['pase_id'])
+            pase = ListaAmigosPase.query.get_or_404(pase_id)
+            codigo = pase.codigo_qr
+            evento = pase.evento
+            ahora = ahora_argentina()
+            valido_hasta_dt = evento.fecha_fin if (evento and evento.fecha_fin) else pase.valido_hasta
+            qr_vigente = bool(valido_hasta_dt and ahora <= valido_hasta_dt)
+
+            if not qr_vigente:
+                flash('El beneficio de esta lista está vencido según la vigencia del evento.', 'danger')
+                return redirect(url_for('portero_lista_amigos', codigo_qr=pase.codigo_qr))
+
+            ids_tildados = {int(x) for x in request.form.getlist('amigos_ids')}
+            nuevos_ingresos = 0
+
+            for amigo in pase.amigos:
+                if amigo.id in ids_tildados and not amigo.ingresado:
+                    amigo.ingresado = True
+                    amigo.fecha_ingreso = ahora
+                    nuevos_ingresos += 1
+
+            db.session.commit()
+
+            faltan_ahora = sum(1 for a in pase.amigos if not a.ingresado)
+            flash(
+                f'✅ Ingreso actualizado ({nuevos_ingresos} nuevo(s)). Faltan pasar: {faltan_ahora} de {len(pase.amigos)}.',
+                'success'
+            )
+            return redirect(url_for('portero_lista_amigos', codigo_qr=pase.codigo_qr))
+
+        total_amigos = len(pase.amigos) if pase else 0
+        ingresados_count = sum(1 for a in pase.amigos if a.ingresado) if pase else 0
+        faltan_ingresar = max(total_amigos - ingresados_count, 0)
+
+        return render_template(
+            'lista/portero_lista.html',
+            pase=pase,
+            evento=evento,
+            codigo=codigo,
+            qr_vigente=qr_vigente,
+            valido_hasta_texto=valido_hasta_dt.strftime('%d/%m/%Y a las %H:%M hs') if valido_hasta_dt else '-',
+            total_amigos=total_amigos,
+            ingresados_count=ingresados_count,
+            faltan_ingresar=faltan_ingresar
+        )
+    
     @app.route('/portero/cumpleanos', methods=['GET', 'POST'])
     @login_required(roles=['admin', 'supervisor', 'portero'])
     def portero_cumpleanos():
