@@ -24,6 +24,16 @@
             padding: 24px;
         }
         .text-gold { color: #d4af37 !important; }
+        .btn-gold {
+            background: linear-gradient(45deg, #d4af37, #f9e076, #b38728);
+            border: none;
+            color: #000000;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-radius: 50px;
+            padding: 11px 20px;
+        }
         .qr-frame {
             background: #ffffff;
             border-radius: 16px;
@@ -42,17 +52,22 @@
             border-radius: 10px;
             padding: 8px 12px;
         }
-        @media print {
-            body { background: #ffffff; color: #000000; padding: 0; }
-            .no-print { display: none !important; }
-            .pase-vip-card { box-shadow: none; border-color: #000000; background: #ffffff; color: #000000; }
-            .amigo-item { color: #000000; border-color: #cccccc; background: #f9f9f9; }
-        }
     </style>
 </head>
 <body>
 
-<div class="pase-vip-card text-center">
+<div id="tarjetaVipPase"
+     class="pase-vip-card text-center"
+     data-codigo-qr="{{ pase.codigo_qr }}"
+     data-evento-nombre="{{ evento.nombre if evento else 'ANANA CLUB' }}"
+     data-validez-texto="El beneficio será válido hasta la {{ valido_hasta_texto }}"
+     data-titular-nombre="{{ pase.titular_nombre }}"
+     data-titular-dni="{{ pase.titular_dni }}"
+     data-faltan="{{ faltan_ingresar }}"
+     data-total="{{ total_amigos }}"
+     data-qr-base64="{{ qr_base64 }}"
+     data-logo-url="{{ url_for('static', filename='images/anana_logo_transparente.png') }}">
+
     <!-- LOGO OFICIAL ANANA CLUB -->
     <div class="mb-2">
         <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
@@ -60,10 +75,10 @@
              style="max-height: 68px; width: auto; object-fit: contain; filter: drop-shadow(0 0 10px rgba(212, 175, 55, 0.4));">
     </div>
 
-    <div class="small text-uppercase tracking-wider text-gold fw-bold mb-1">
+    <div class="small text-uppercase text-gold fw-bold mb-1">
         PASE VIP • LISTA DE AMIGOS
     </div>
-    <h5 class="fw-black text-white mb-2">
+    <h5 class="fw-bold text-white mb-2">
         {{ evento.nombre if evento else 'ANANA CLUB' }}
     </h5>
 
@@ -107,9 +122,11 @@
         <div class="small fw-bold text-gold mb-2">
             Amigos en la lista ({{ total_amigos }}):
         </div>
-        <div class="d-flex flex-column gap-2">
+        <div id="listaAmigosDom" class="d-flex flex-column gap-2">
             {% for amigo in pase.amigos %}
-                <div class="amigo-item d-flex justify-content-between align-items-center small">
+                <div class="amigo-item d-flex justify-content-between align-items-center small amigo-fila-png"
+                     data-nombre="{{ amigo.nombre_completo }}"
+                     data-ingresado="{{ '1' if amigo.ingresado else '0' }}">
                     <span class="fw-bold">{{ loop.index }}. {{ amigo.nombre_completo }}</span>
                     {% if amigo.ingresado %}
                         <span class="badge bg-success">Ingresó</span>
@@ -121,9 +138,9 @@
         </div>
     </div>
 
-    <div class="d-grid gap-2 no-print">
-        <button type="button" onclick="window.print()" class="btn btn-gold">
-            🖨️ Guardar / Imprimir QR
+    <div class="d-grid gap-2">
+        <button type="button" id="btnDescargarPngLista" class="btn btn-gold">
+            ⬇️ Descargar QR en PNG
         </button>
         <a href="/lista" class="btn btn-outline-light btn-sm">
             Crear otra lista
@@ -131,5 +148,177 @@
     </div>
 </div>
 
+<script>
+(function () {
+    const cardEl = document.getElementById('tarjetaVipPase');
+    if (!cardEl) return;
+
+    const amigos = Array.from(document.querySelectorAll('.amigo-fila-png')).map((fila) => ({
+        nombre: fila.dataset.nombre || '',
+        ingresado: fila.dataset.ingresado === '1'
+    }));
+
+    const paseData = {
+        codigoQr: cardEl.dataset.codigoQr || '',
+        eventoNombre: cardEl.dataset.eventoNombre || 'ANANA CLUB',
+        validezTexto: cardEl.dataset.validezTexto || '',
+        titularNombre: cardEl.dataset.titularNombre || '',
+        titularDni: cardEl.dataset.titularDni || '',
+        faltan: cardEl.dataset.faltan || '0',
+        total: cardEl.dataset.total || '0',
+        amigos: amigos,
+        qrBase64: cardEl.dataset.qrBase64 || '',
+        logoUrl: cardEl.dataset.logoUrl || ''
+    };
+
+    let descargando = false;
+
+    function cargarImagen(src) {
+        return new Promise((resolve) => {
+            if (!src) {
+                resolve(null);
+                return;
+            }
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => resolve(img);
+            img.onerror = () => resolve(null);
+            img.src = src;
+        });
+    }
+
+    function envolverTexto(ctx, texto, x, y, maxWidth, lineHeight) {
+        const palabras = String(texto || '').split(' ');
+        let linea = '';
+        let posY = y;
+        for (let i = 0; i < palabras.length; i++) {
+            const prueba = linea + palabras[i] + ' ';
+            if (ctx.measureText(prueba).width > maxWidth && i > 0) {
+                ctx.fillText(linea.trim(), x, posY);
+                linea = palabras[i] + ' ';
+                posY += lineHeight;
+            } else {
+                linea = prueba;
+            }
+        }
+        if (linea.trim()) {
+            ctx.fillText(linea.trim(), x, posY);
+            posY += lineHeight;
+        }
+        return posY;
+    }
+
+    async function descargarTarjetaPng() {
+        if (descargando) return;
+        descargando = true;
+
+        try {
+            const ancho = 720;
+            const altoLista = Math.max(paseData.amigos.length * 36, 60);
+            const alto = 780 + altoLista;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = ancho;
+            canvas.height = alto;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = '#0e0e15';
+            ctx.fillRect(0, 0, ancho, alto);
+
+            ctx.strokeStyle = '#d4af37';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(18, 18, ancho - 36, alto - 36);
+
+            let y = 55;
+
+            const logoImg = await cargarImagen(paseData.logoUrl);
+            if (logoImg) {
+                const maxW = 220;
+                const maxH = 95;
+                const ratio = Math.min(maxW / logoImg.width, maxH / logoImg.height);
+                const w = logoImg.width * ratio;
+                const h = logoImg.height * ratio;
+                ctx.drawImage(logoImg, (ancho - w) / 2, y, w, h);
+                y += h + 18;
+            }
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#d4af37';
+            ctx.font = 'bold 20px Montserrat, Arial, sans-serif';
+            ctx.fillText('PASE VIP • LISTA DE AMIGOS', ancho / 2, y);
+            y += 34;
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 26px Montserrat, Arial, sans-serif';
+            y = envolverTexto(ctx, paseData.eventoNombre, ancho / 2, y, ancho - 90, 32) + 6;
+
+            ctx.fillStyle = '#ff2e2e';
+            ctx.font = 'bold 20px Montserrat, Arial, sans-serif';
+            y = envolverTexto(ctx, paseData.validezTexto, ancho / 2, y, ancho - 80, 26) + 14;
+
+            const qrSize = 250;
+            const boxSize = qrSize + 28;
+            const boxX = (ancho - boxSize) / 2;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(boxX, y, boxSize, boxSize);
+
+            const qrImg = await cargarImagen('data:image/png;base64,' + paseData.qrBase64);
+            if (qrImg) {
+                ctx.drawImage(qrImg, boxX + 14, y + 14, qrSize, qrSize);
+            }
+            y += boxSize + 28;
+
+            ctx.fillStyle = '#d4af37';
+            ctx.font = 'bold 20px Montserrat, Arial, sans-serif';
+            ctx.fillText(`CÓDIGO: ${paseData.codigoQr}`, ancho / 2, y);
+            y += 32;
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 19px Montserrat, Arial, sans-serif';
+            ctx.fillText(`Titular: ${paseData.titularNombre} (DNI ${paseData.titularDni})`, 65, y);
+            y += 28;
+
+            ctx.fillStyle = '#f9e076';
+            ctx.font = 'bold 18px Montserrat, Arial, sans-serif';
+            ctx.fillText(`Faltan pasar: ${paseData.faltan} de ${paseData.total}`, 65, y);
+            y += 36;
+
+            ctx.fillStyle = '#d4af37';
+            ctx.font = 'bold 19px Montserrat, Arial, sans-serif';
+            ctx.fillText('Amigos en la lista:', 65, y);
+            y += 30;
+
+            ctx.font = 'bold 17px Montserrat, Arial, sans-serif';
+            paseData.amigos.forEach((amigo, idx) => {
+                const estadoTxt = amigo.ingresado ? ' [INGRESÓ]' : '';
+                ctx.fillStyle = amigo.ingresado ? '#4cd964' : '#ffffff';
+                ctx.fillText(`${idx + 1}. ${amigo.nombre}${estadoTxt}`, 75, y);
+                y += 32;
+            });
+
+            const enlace = document.createElement('a');
+            enlace.download = `${paseData.codigoQr || 'LISTA_VIP'}.png`;
+            enlace.href = canvas.toDataURL('image/png');
+            document.body.appendChild(enlace);
+            enlace.click();
+            document.body.removeChild(enlace);
+        } finally {
+            setTimeout(() => {
+                descargando = false;
+            }, 600);
+        }
+    }
+
+    const btnDescarga = document.getElementById('btnDescargarPngLista');
+    if (btnDescarga) {
+        btnDescarga.addEventListener('click', descargarTarjetaPng);
+    }
+
+    window.addEventListener('load', () => {
+        setTimeout(descargarTarjetaPng, 350);
+    });
+})();
+</script>
 </body>
 </html>

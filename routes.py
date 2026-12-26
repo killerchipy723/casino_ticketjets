@@ -2056,3 +2056,58 @@ def registrar_rutas(app):
             qr_valido=qr_valido,
             codigo=codigo
         )
+
+    @app.route('/admin/lista-amigos', methods=['GET'])
+    @login_required(roles=['admin', 'supervisor'])
+    def admin_lista_amigos():
+        buscar = (request.args.get('q') or '').strip().upper()
+        evento_id = request.args.get('evento_id', type=int)
+
+        query = ListaAmigosPase.query.order_by(ListaAmigosPase.fecha_creacion.desc())
+
+        if evento_id:
+            query = query.filter(ListaAmigosPase.evento_id == evento_id)
+
+        if buscar:
+            like_expr = f"%{buscar}%"
+            query = query.filter(
+                db.or_(
+                    db.func.upper(ListaAmigosPase.codigo_qr).like(like_expr),
+                    db.func.upper(ListaAmigosPase.titular_nombre).like(like_expr),
+                    db.func.upper(ListaAmigosPase.titular_dni).like(like_expr),
+                    db.func.upper(ListaAmigosPase.titular_whatsapp).like(like_expr)
+                )
+            )
+
+        pases = query.all()
+        eventos = Evento.query.order_by(Evento.fecha_inicio.desc()).all()
+
+        filas = []
+        for pase in pases:
+            total = len(pase.amigos)
+            ingresados = sum(1 for a in pase.amigos if a.ingresado)
+            faltan = max(total - ingresados, 0)
+            filas.append({
+                'pase': pase,
+                'total': total,
+                'ingresados': ingresados,
+                'faltan': faltan
+            })
+
+        return render_template(
+            'lista/admin_lista_amigos.html',
+            filas=filas,
+            eventos=eventos,
+            buscar=buscar,
+            evento_id=evento_id
+        )
+
+    @app.route('/admin/lista-amigos/<int:pase_id>/eliminar', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def eliminar_lista_amigos(pase_id):
+        pase = ListaAmigosPase.query.get_or_404(pase_id)
+        codigo = pase.codigo_qr
+        db.session.delete(pase)
+        db.session.commit()
+        flash(f'Lista {codigo} eliminada correctamente.', 'success')
+        return redirect(url_for('admin_lista_amigos'))

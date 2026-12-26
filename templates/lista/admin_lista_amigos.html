@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administrar Listas VIP - ANANA CLUB</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #08080c;
+            color: #ffffff;
+            font-family: 'Montserrat', sans-serif;
+            min-height: 100vh;
+            padding: 24px 12px;
+        }
+        .panel-anana {
+            background: #12121a;
+            border: 1px solid #d4af37;
+            border-radius: 16px;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 24px;
+        }
+        .text-gold { color: #d4af37 !important; }
+        .btn-gold {
+            background: linear-gradient(45deg, #d4af37, #f9e076, #b38728);
+            border: none;
+            color: #000000;
+            font-weight: 800;
+            border-radius: 50px;
+        }
+        .table-dark-custom {
+            --bs-table-bg: #181824;
+            --bs-table-color: #ffffff;
+            --bs-table-border-color: rgba(255, 255, 255, 0.12);
+        }
+    </style>
+</head>
+<body>
+
+<div class="panel-anana">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div class="d-flex align-items-center gap-3">
+            <img src="{{ url_for('static', filename='images/anana_logo_transparente.png') }}"
+                 alt="ANANA CLUB"
+                 style="height: 48px; width: auto;">
+            <div>
+                <h4 class="text-gold fw-black mb-0">LISTAS VIP DE AMIGOS</h4>
+                <small class="text-white-50">Consulta, control de saldo y gestión de QRs generados</small>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="/lista" target="_blank" class="btn btn-gold btn-sm px-3">+ Nueva Lista (/lista)</a>
+            <a href="/dashboard" class="btn btn-outline-light btn-sm px-3">← Panel</a>
+        </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ 'warning' if category == 'warning' else ('danger' if category == 'danger' else 'success') }} py-2 small">
+            {{ message }}
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="GET" action="/admin/lista-amigos" class="row g-2 mb-4">
+        <div class="col-md-5">
+            <input type="text" name="q" value="{{ buscar }}"
+                   class="form-control form-control-sm bg-dark text-white border-secondary"
+                   placeholder="Buscar por código LISTA-..., nombre, DNI o WhatsApp...">
+        </div>
+        <div class="col-md-4">
+            <select name="evento_id" class="form-select form-select-sm bg-dark text-white border-secondary">
+                <option value="">Todos los eventos</option>
+                {% for ev in eventos %}
+                    <option value="{{ ev.id }}" {% if evento_id == ev.id %}selected{% endif %}>
+                        {{ ev.nombre }} ({{ ev.fecha_inicio.strftime('%d/%m/%Y') if ev.fecha_inicio else '' }})
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-outline-warning btn-sm fw-bold flex-grow-1">Filtrar</button>
+            <a href="/admin/lista-amigos" class="btn btn-outline-secondary btn-sm">Limpiar</a>
+        </div>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-dark-custom table-hover align-middle small mb-0">
+            <thead>
+                <tr class="text-gold">
+                    <th>Código QR</th>
+                    <th>Titular / Contacto</th>
+                    <th>Evento / Validez</th>
+                    <th>Amigos</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in filas %}
+                {% set pase = item.pase %}
+                <tr>
+                    <td>
+                        <code class="text-gold fw-bold d-block">{{ pase.codigo_qr }}</code>
+                        <span class="text-white-50" style="font-size: 0.75rem;">
+                            {{ pase.fecha_creacion.strftime('%d/%m %H:%M') if pase.fecha_creacion else '' }}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="fw-bold">{{ pase.titular_nombre }}</div>
+                        <div class="text-white-50">DNI: {{ pase.titular_dni }} • WA: {{ pase.titular_whatsapp }}</div>
+                    </td>
+                    <td>
+                        <div>{{ pase.evento.nombre if pase.evento else 'Sin evento' }}</div>
+                        <div class="text-danger fw-bold" style="font-size: 0.78rem;">
+                            Hasta {{ pase.valido_hasta.strftime('%d/%m/%Y %H:%M') if pase.valido_hasta else '-' }}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge bg-warning text-dark fw-bold">Faltan: {{ item.faltan }}</span>
+                        <span class="badge bg-success">{{ item.ingresados }} pasaron</span>
+                        <span class="badge bg-secondary">Total: {{ item.total }}</span>
+                        <div class="mt-1 text-white-50" style="font-size: 0.78rem;">
+                            {% for a in pase.amigos %}
+                                {{ a.nombre_completo }}{% if a.ingresado %} (✓){% endif %}{% if not loop.last %}, {% endif %}
+                            {% endfor %}
+                        </div>
+                    </td>
+                    <td class="text-end">
+                        <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                            <a href="{{ url_for('ver_qr_lista_amigos', codigo_qr=pase.codigo_qr) }}"
+                               target="_blank" class="btn btn-outline-info btn-sm py-0 px-2">Ver QR</a>
+                            <a href="{{ url_for('portero_lista_amigos', codigo_qr=pase.codigo_qr) }}"
+                               class="btn btn-outline-warning btn-sm py-0 px-2">Portería</a>
+                            <form method="POST" action="{{ url_for('reset_ingresos_lista_amigos', pase_id=pase.id) }}" class="d-inline">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                        onclick="return confirm('¿Resetear los ingresos de {{ pase.codigo_qr }} a 0?');">
+                                    Reset 0
+                                </button>
+                            </form>
+                            <form method="POST" action="{{ url_for('eliminar_lista_amigos', pase_id=pase.id) }}" class="d-inline">
+                                <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2"
+                                        onclick="return confirm('¿Eliminar la lista {{ pase.codigo_qr }} y sus invitados?');">
+                                    Borrar
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="text-center text-white-50 py-4">
+                        No hay listas de amigos registradas con ese filtro.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+</body>
+</html>
