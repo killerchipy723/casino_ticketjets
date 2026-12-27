@@ -1721,6 +1721,17 @@ def registrar_rutas(app):
             vence_texto=config.vence_el.strftime('%d/%m/%Y a las %H:%M hs')
         )
 
+    @app.route('/admin/lista-amigos/<int:pase_id>/reset-ingresos', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def reset_ingresos_lista_amigos(pase_id):
+        pase = ListaAmigosPase.query.get_or_404(pase_id)
+        for amigo in pase.amigos:
+            amigo.ingresado = False
+            amigo.fecha_ingreso = None
+        db.session.commit()
+        flash(f'Ingresos de la lista {pase.codigo_qr} reseteados a 0.', 'warning')
+        return redirect(url_for('admin_lista_amigos'))
+
     @app.route('/cumpleanos/pdf/<codigo_qr>')
     def descargar_pdf_cumpleanos(codigo_qr):
         registro = CumpleanosRegistro.query.filter_by(codigo_qr=codigo_qr).first_or_404()

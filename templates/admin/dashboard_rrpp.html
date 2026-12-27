@@ -34,6 +34,8 @@
         <div class="d-flex flex-wrap gap-2">
             <a href="/admin/escaneo" class="btn btn-warning btn-sm fw-bold">📷 Escáner QR</a>
             <a href="/admin/fidelizacion" class="btn btn-outline-warning btn-sm">💎 Fidelización</a>
+            <a href="/admin/lista-amigos" class="btn btn-outline-warning btn-sm">📋 Listas VIP</a>
+            <a href="/lista" target="_blank" class="btn btn-outline-info btn-sm">🎉 Link /lista</a>
             <button type="button" class="btn btn-gold btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoPaseCortesia">🎟️ Emitir Cortesía VIP</button>
             <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoEvento">🎉 Crear Evento</button>
             <button type="button" class="btn btn-outline-warning btn-sm" data-bs-toggle="modal" data-bs-target="#modalNuevoUsuario">➕ Crear Usuario</button>
@@ -76,6 +78,34 @@
                 <button type="button" class="btn btn-outline-warning btn-sm text-white fw-bold" data-bs-toggle="modal" data-bs-target="#modalListaEventos">
                     📅 Cambiar / Ver Eventos
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ACCESO Y GESTIÓN RÁPIDA DE LISTA DE AMIGOS (/lista) -->
+    <div class="card card-casino p-3 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 cursor-pointer" data-bs-toggle="collapse" data-bs-target="#collapseListaAmigos" aria-expanded="false" aria-controls="collapseListaAmigos">
+            <h5 class="text-gold mb-0">🎉 Pase VIP — Lista de Amigos (/lista)</h5>
+            <div class="d-flex align-items-center gap-2" onclick="event.stopPropagation();">
+                <a href="/lista" target="_blank" class="btn btn-sm btn-outline-info fw-bold">Abrir /lista</a>
+                <a href="/admin/lista-amigos" class="btn btn-sm btn-gold">Administrar Listas</a>
+                <button type="button" class="btn btn-sm btn-outline-warning fw-bold" onclick="bootstrap.Collapse.getOrCreateInstance(document.getElementById('collapseListaAmigos')).toggle();">Desplegar / Ocultar</button>
+            </div>
+        </div>
+
+        <div class="collapse mt-3" id="collapseListaAmigos">
+            <div class="p-3 rounded bg-dark border border-secondary small">
+                <div class="mb-2 d-flex flex-wrap align-items-center gap-2">
+                    <strong>Enlace público para clientes:</strong>
+                    <code class="text-gold" id="urlPublicaLista">https://ananaclub.online/lista</code>
+                    <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2" id="btnCopiarUrlLista">Copiar link</button>
+                </div>
+                <div class="text-white-50 mb-2">
+                    Toma automáticamente el evento activo actual y genera un QR <code>LISTA-...</code> con validez en rojo y negrita.
+                </div>
+                <a href="/admin/lista-amigos" class="btn btn-outline-warning btn-sm fw-bold">
+                    Ir a la tabla completa de Listas VIP →
+                </a>
             </div>
         </div>
     </div>
@@ -543,17 +573,30 @@ document.getElementById('formCortesiaAdmin').addEventListener('submit', function
     })
     .then(r => r.json())
     .then(res => {
-        if(res.success) {
+        if (res.success) {
             window.open(res.link_whatsapp, '_blank');
             location.reload();
         } else {
             alert(res.error || 'Error al emitir pase de cortesía');
         }
     })
-    .catch(err => {
+    .catch(() => {
         alert('Error de conexión al emitir la cortesía.');
     });
 });
+
+const btnCopiarUrlLista = document.getElementById('btnCopiarUrlLista');
+if (btnCopiarUrlLista) {
+    btnCopiarUrlLista.addEventListener('click', function () {
+        const urlTexto = `${window.location.origin}/lista`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(urlTexto).then(() => {
+                btnCopiarUrlLista.textContent = '¡Copiado!';
+                setTimeout(() => { btnCopiarUrlLista.textContent = 'Copiar link'; }, 1500);
+            });
+        }
+    });
+}
 </script>
 </body>
 </html>
