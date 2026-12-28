@@ -20,6 +20,7 @@ class Evento(db.Model):
     estado = db.Column(db.String(20), default='activo')
     es_evento_actual = db.Column(db.Boolean, default=False)
     imagen_flyer = db.Column(db.String(255), nullable=True)
+    rrpp_todos = db.Column(db.Boolean, default=False, nullable=False)
 
     # Relaciones de Ticketing VIP
     tickets = db.relationship('TicketQR', backref='evento', lazy=True, cascade="all, delete-orphan")
@@ -229,6 +230,7 @@ class HistorialFidelizacion(db.Model):
     beneficio = db.relationship('BeneficioPasaporte', backref=db.backref('movimientos', lazy=True))
     evento = db.relationship('Evento', backref=db.backref('accesos_fidelizacion', lazy=True))
 
+
 # --- PASE VIP POR LISTA DE AMIGOS (INDEPENDIENTE DE CUMPLEAÑOS) ---
 class ListaAmigosPase(db.Model):
     __tablename__ = 'lista_amigos_pases'
@@ -258,3 +260,6 @@ class ListaAmigoInvitado(db.Model):
     nombre_completo = db.Column(db.String(120), nullable=False)
     ingresado = db.Column(db.Boolean, default=False, nullable=False)
     fecha_ingreso = db.Column(db.DateTime, nullable=True)
+
+
+

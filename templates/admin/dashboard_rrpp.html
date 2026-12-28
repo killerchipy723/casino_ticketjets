@@ -352,6 +352,17 @@
                 </div>
                 <div class="modal-body text-start">
                     <div class="mb-3">
+                        <label class="form-label">Evento del Pase</label>
+                        <select name="evento_id" class="form-select bg-dark text-white border-secondary">
+                            {% for ev in eventos %}
+                                <option value="{{ ev.id }}" {% if evento_activo and evento_activo.id == ev.id %}selected{% endif %}>
+                                    {{ ev.nombre }} {% if ev.es_evento_actual %}(ACTIVO){% endif %}
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <small class="text-white-50">Podés elegir un evento auxiliar o específico sin modificar el evento activo.</small>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label">Nombre del Titular</label>
                         <input type="text" name="nombre" class="form-control bg-dark text-white border-secondary" placeholder="Ej: Juan Pérez" required>
                     </div>
@@ -435,7 +446,7 @@
                                 <th>Inicio</th>
                                 <th>Fin</th>
                                 <th>Estado</th>
-                                <th>Acción</th>
+                                <th>Activación y RRPP</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -460,9 +471,41 @@
                                     {% endif %}
                                 </td>
                                 <td>
-                                    {% if not ev.es_evento_actual %}
-                                        <a href="/admin/eventos/activar/{{ ev.id }}" class="btn btn-sm btn-outline-warning">⭐ Activar</a>
-                                    {% endif %}
+                                    <form method="POST" action="{{ url_for('activar_evento', evento_id=ev.id) }}" class="text-start">
+                                        <div class="form-check small">
+                                            <input class="form-check-input" type="radio" name="modo_rrpp" id="modoNinguno{{ ev.id }}" value="ninguno"
+                                                   {% if not ev.rrpp_todos and (ev.vendedores_asignados | length == 0) %}checked{% endif %}>
+                                            <label class="form-check-label" for="modoNinguno{{ ev.id }}">Solo Admin/Sup</label>
+                                        </div>
+                                        <div class="form-check small">
+                                            <input class="form-check-input" type="radio" name="modo_rrpp" id="modoTodos{{ ev.id }}" value="todos"
+                                                   {% if ev.rrpp_todos %}checked{% endif %}>
+                                            <label class="form-check-label" for="modoTodos{{ ev.id }}">Todos los RRPP</label>
+                                        </div>
+                                        <div class="form-check small mb-1">
+                                            <input class="form-check-input js-modo-seleccion" type="radio" name="modo_rrpp"
+                                                   id="modoSel{{ ev.id }}" value="seleccion" data-target="#listaRrppEv{{ ev.id }}"
+                                                   {% if not ev.rrpp_todos and (ev.vendedores_asignados | length > 0) %}checked{% endif %}>
+                                            <label class="form-check-label" for="modoSel{{ ev.id }}">Elegir RRPP</label>
+                                        </div>
+
+                                        {% set asignados_ids = ev.vendedores_asignados | map(attribute='id') | list %}
+                                        <div id="listaRrppEv{{ ev.id }}" class="p-2 mb-2 rounded bg-black border border-secondary {% if ev.rrpp_todos or (asignados_ids | length == 0) %}d-none{% endif %}" style="max-height: 130px; overflow-y: auto;">
+                                            {% for v in vendedores if v.rol == 'rrpp' %}
+                                                <div class="form-check small">
+                                                    <input class="form-check-input" type="checkbox" name="rrpp_ids" value="{{ v.id }}"
+                                                           id="ev{{ ev.id }}rrpp{{ v.id }}" {% if v.id in asignados_ids %}checked{% endif %}>
+                                                    <label class="form-check-label" for="ev{{ ev.id }}rrpp{{ v.id }}">{{ v.nombre_completo }}</label>
+                                                </div>
+                                            {% else %}
+                                                <div class="small text-white-50">Sin RRPP cargados</div>
+                                            {% endfor %}
+                                        </div>
+
+                                        <button type="submit" class="btn btn-sm btn-warning fw-bold w-100">
+                                            {% if ev.es_evento_actual %}⭐ Guardar / Actualizar{% else %}⭐ Activar Evento{% endif %}
+                                        </button>
+                                    </form>
                                 </td>
                             </tr>
                             {% else %}
@@ -559,44 +602,8 @@
 {% endfor %}
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-<script>
-document.getElementById('formCortesiaAdmin').addEventListener('submit', function(e) {
-    e.preventDefault();
-    const formData = new FormData(this);
-    const data = Object.fromEntries(formData.entries());
-    data.es_cortesia = true;
-    
-    fetch('/rrpp/generar_pase', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-    })
-    .then(r => r.json())
-    .then(res => {
-        if (res.success) {
-            window.open(res.link_whatsapp, '_blank');
-            location.reload();
-        } else {
-            alert(res.error || 'Error al emitir pase de cortesía');
-        }
-    })
-    .catch(() => {
-        alert('Error de conexión al emitir la cortesía.');
-    });
-});
-
-const btnCopiarUrlLista = document.getElementById('btnCopiarUrlLista');
-if (btnCopiarUrlLista) {
-    btnCopiarUrlLista.addEventListener('click', function () {
-        const urlTexto = `${window.location.origin}/lista`;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(urlTexto).then(() => {
-                btnCopiarUrlLista.textContent = '¡Copiado!';
-                setTimeout(() => { btnCopiarUrlLista.textContent = 'Copiar link'; }, 1500);
-            });
-        }
-    });
-}
-</script>
+<script src="{{ url_for('static', filename='js/dashboard_rrpp.js') }}"></script>
 </body>
 </html>
+
+

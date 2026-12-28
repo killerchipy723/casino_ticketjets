@@ -1,10 +1,11 @@
+
 from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app, abort
 from extensions import db, mail
 from models import (
     Evento, Cliente, Premio, Ganador, Usuario, TicketQR,
     HistorialCanje, BeneficioPasaporte, InvitadoCumpleanios,
     CumpleanosConfig, CumpleanosRegistro, CumpleanosAmigo,
-    HistorialFidelizacion,ListaAmigosPase, ListaAmigoInvitado
+    HistorialFidelizacion, ListaAmigosPase, ListaAmigoInvitado
 )
 from datetime import datetime, timedelta, date, time
 from functools import wraps
@@ -78,6 +79,15 @@ def evento_esta_vencido(evento):
             return True, f"El evento '{evento.nombre}' ya finalizó ({cierre_dt.strftime('%d/%m/%Y %H:%M')})."
 
     return False, ""
+
+
+def rrpp_habilitado_en_evento(usuario_id, evento):
+    """Verifica si un RRPP está habilitado para emitir QR en el evento indicado."""
+    if not evento or evento.estado != 'activo':
+        return False
+    if getattr(evento, 'rrpp_todos', False):
+        return True
+    return any(u.id == usuario_id for u in evento.vendedores_asignados)
 
 
 def cumple_en_rango(fecha_nac, fecha_inicio, fecha_fin):
@@ -419,23 +429,48 @@ def registrar_rutas(app):
     @app.route('/rrpp/generar_pase', methods=['POST'])
     @login_required(roles=['rrpp', 'supervisor', 'admin'])
     def generar_pase():
-        evento_activo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
-        if not evento_activo:
-            return jsonify({
-                "success": False,
-                "evento_vencido": False,
-                "error": "No hay ningún evento activo configurado."
-            }), 400
-
-        vencido, motivo = evento_esta_vencido(evento_activo)
-        if vencido:
-            return jsonify({
-                "success": False,
-                "evento_vencido": True,
-                "error": motivo
-            }), 400
-
         datos_json = request.get_json(force=True, silent=True) or request.form
+        rol_usuario = session.get('usuario_rol')
+        usuario_id = session.get('usuario_id')
+
+        evento_id_req = datos_json.get('evento_id')
+        evento_objetivo = None
+
+        if rol_usuario in ['admin', 'supervisor'] and str(evento_id_req or '').strip().isdigit():
+            evento_objetivo = Evento.query.get(int(str(evento_id_req).strip()))
+            if not evento_objetivo:
+                return jsonify({
+                    "success": False,
+                    "evento_vencido": False,
+                    "error": "El evento seleccionado no existe."
+                }), 404
+        else:
+            evento_objetivo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
+            if not evento_objetivo:
+                return jsonify({
+                    "success": False,
+                    "evento_vencido": False,
+                    "error": "No hay ningún evento activo configurado."
+                }), 400
+
+            if rol_usuario == 'rrpp' and not rrpp_habilitado_en_evento(usuario_id, evento_objetivo):
+                return jsonify({
+                    "success": False,
+                    "evento_vencido": False,
+                    "error": f"No estás habilitado para emitir QR en '{evento_objetivo.nombre}'."
+                }), 403
+
+        es_cortesia_req = datos_json.get('es_cortesia') in [True, 'true', '1', 'on']
+        es_cortesia_final = es_cortesia_req if rol_usuario in ['admin', 'supervisor'] else False
+
+        if not es_cortesia_final:
+            vencido, motivo = evento_esta_vencido(evento_objetivo)
+            if vencido:
+                return jsonify({
+                    "success": False,
+                    "evento_vencido": True,
+                    "error": motivo
+                }), 400
 
         nombre = datos_json.get('nombre')
         dni = datos_json.get('dni')
@@ -446,10 +481,6 @@ def registrar_rutas(app):
         except (ValueError, TypeError):
             cantidad = 1
 
-        rol_usuario = session.get('usuario_rol')
-        es_cortesia_req = datos_json.get('es_cortesia') in [True, 'true', '1', 'on']
-        es_cortesia_final = es_cortesia_req if rol_usuario in ['admin', 'supervisor'] else False
-
         if not nombre or not dni or not whatsapp or cantidad < 1:
             return jsonify({"success": False, "error": "Todos los campos son obligatorios."}), 400
 
@@ -457,8 +488,8 @@ def registrar_rutas(app):
 
         nuevo_ticket = TicketQR(
             codigo_qr=codigo_ticket,
-            vendedor_id=session['usuario_id'],
-            evento_id=evento_activo.id,
+            vendedor_id=usuario_id,
+            evento_id=evento_objetivo.id,
             titular_nombre=nombre,
             titular_dni=dni,
             titular_whatsapp=whatsapp,
@@ -474,7 +505,7 @@ def registrar_rutas(app):
 
         tipo_pass = "PASE DE CORTESÍA (VIP SIN LÍMITE HORARIO)" if es_cortesia_final else "Pase VIP"
         mensaje = (
-            f"¡Hola {nombre}! 🎉 Aquí tienes tu {tipo_pass} para ANANA CLUB ({evento_activo.nombre}).\n\n"
+            f"¡Hola {nombre}! 🎉 Aquí tienes tu {tipo_pass} para ANANA CLUB ({evento_objetivo.nombre}).\n\n"
             f"🎫 Titular: {nombre}\n"
             f"👥 Cantidad de entradas: {cantidad}\n"
             f"🆔 Código: {codigo_ticket}\n\n"
@@ -851,7 +882,8 @@ def registrar_rutas(app):
             fecha_fin=f_fin,
             estado='activo',
             es_evento_actual=False,
-            imagen_flyer=imagen_filename
+            imagen_flyer=imagen_filename,
+            rrpp_todos=False
         )
         db.session.add(nuevo_evento)
         db.session.commit()
@@ -859,11 +891,42 @@ def registrar_rutas(app):
         flash(f'✅ Evento "{nombre}" creado con éxito.', 'success')
         return redirect(url_for('admin_dashboard'))
 
-    @app.route('/admin/eventos/activar/<int:evento_id>')
+    @app.route('/admin/eventos/activar/<int:evento_id>', methods=['GET', 'POST'])
     @login_required(roles=['admin'])
     def activar_evento(evento_id):
-        Evento.query.update({Evento.es_evento_actual: False})
         evento = Evento.query.get_or_404(evento_id)
+
+        if request.method == 'POST':
+            modo = (request.form.get('modo_rrpp') or 'ninguno').strip()
+            ids_seleccionados = []
+            for raw_id in request.form.getlist('rrpp_ids'):
+                if str(raw_id).isdigit():
+                    ids_seleccionados.append(int(raw_id))
+
+            Evento.query.update({Evento.es_evento_actual: False})
+            evento.es_evento_actual = True
+            evento.estado = 'activo'
+
+            if modo == 'todos':
+                evento.rrpp_todos = True
+                evento.vendedores_asignados = []
+            elif modo == 'seleccion':
+                evento.rrpp_todos = False
+                usuarios_rrpp = Usuario.query.filter(
+                    Usuario.id.in_(ids_seleccionados),
+                    Usuario.rol == 'rrpp',
+                    Usuario.activo == True
+                ).all() if ids_seleccionados else []
+                evento.vendedores_asignados = usuarios_rrpp
+            else:
+                evento.rrpp_todos = False
+                evento.vendedores_asignados = []
+
+            db.session.commit()
+            flash(f'⭐ Evento "{evento.nombre}" activado y habilitación de RRPP actualizada.', 'success')
+            return redirect(url_for('admin_dashboard'))
+
+        Evento.query.update({Evento.es_evento_actual: False})
         evento.es_evento_actual = True
         evento.estado = 'activo'
         db.session.commit()
@@ -954,7 +1017,6 @@ def registrar_rutas(app):
     # 💎 FIDELIZACIÓN DE CLIENTES
     # ==========================================
 
-    # --- 1. VISTA DE REGISTRO PÚBLICO DE SOCIO ---
     @app.route('/fidelizacion/registro', methods=['GET', 'POST'])
     def registro_fidelizacion():
         if request.method == 'POST':
@@ -1029,7 +1091,6 @@ def registrar_rutas(app):
 
         return render_template('fidelizacion/registro.html')
 
-    # --- 2. PASAPORTE / TARJETA DIGITAL VIP ---
     @app.route('/fidelizacion/tarjeta/<dni>')
     def ver_tarjeta_fidelizacion(dni):
         cliente = Cliente.query.filter_by(dni=dni).first_or_404()
@@ -1049,7 +1110,6 @@ def registrar_rutas(app):
             inhabilitado_hasta=hasta_dt
         )
 
-    # --- 3. DASHBOARD ADMIN DE FIDELIZACIÓN ---
     @app.route('/admin/fidelizacion')
     @login_required(roles=['admin', 'supervisor'])
     def admin_fidelizacion():
@@ -1107,7 +1167,6 @@ def registrar_rutas(app):
             q=q
         )
 
-    # --- 4. INHABILITAR QR DE FIDELIZACIÓN (PERMANENTE O TEMPORAL) ---
     @app.route('/admin/fidelizacion/inhabilitar/<int:cliente_id>', methods=['POST'])
     @login_required(roles=['admin', 'supervisor'])
     def inhabilitar_qr_fidelizacion(cliente_id):
@@ -1173,7 +1232,6 @@ def registrar_rutas(app):
         flash(f'🚫 {detalle_hist} para {cliente.nombre_completo}.', 'warning')
         return redirect(url_for('admin_fidelizacion'))
 
-    # --- 5. HABILITAR / REACTIVAR QR DE FIDELIZACIÓN ---
     @app.route('/admin/fidelizacion/habilitar/<int:cliente_id>', methods=['POST'])
     @login_required(roles=['admin', 'supervisor'])
     def habilitar_qr_fidelizacion(cliente_id):
@@ -1199,7 +1257,6 @@ def registrar_rutas(app):
         flash(f'✅ QR de fidelización habilitado para {cliente.nombre_completo}.', 'success')
         return redirect(url_for('admin_fidelizacion'))
 
-    # --- 6. DESCARGA DE QR (MEMBRESÍA O BENEFICIO) ---
     @app.route('/admin/fidelizacion/qr/<codigo>')
     @login_required(roles=['admin', 'supervisor'])
     def descargar_qr_fidelizacion(codigo):
@@ -1233,7 +1290,6 @@ def registrar_rutas(app):
             download_name=f"QR_{valor_qr}.png"
         )
 
-    # --- 7. REENVIAR CORREO DE BIENVENIDA CON QR ---
     @app.route('/admin/fidelizacion/reenviar-mail/<int:cliente_id>', methods=['POST'])
     @login_required(roles=['admin', 'supervisor'])
     def reenviar_correo_fidelizacion(cliente_id):
@@ -1242,7 +1298,6 @@ def registrar_rutas(app):
         flash(f'Correo reenviado a {cliente.email} ({cliente.nombre_completo}).', 'success')
         return redirect(url_for('admin_fidelizacion'))
 
-    # --- 8. VALIDACIÓN Y CANJE EN ESCANEO (SIN LÍMITE HORARIO + ESTADÍSTICA) ---
     @app.route('/api/fidelizacion/validar', methods=['POST'])
     @login_required(roles=['admin', 'supervisor', 'portero'])
     def api_validar_fidelizacion():
@@ -1254,7 +1309,6 @@ def registrar_rutas(app):
 
         ahora = ahora_argentina()
 
-        # 1. Buscar código de beneficio en pasaporte (sin restricción de horario)
         beneficio = BeneficioPasaporte.query.filter(
             db.func.upper(BeneficioPasaporte.codigo_beneficio) == codigo
         ).first()
@@ -1318,7 +1372,6 @@ def registrar_rutas(app):
                 }
             })
 
-        # 2. Buscar código de membresía de socio (sin restricción de horario)
         cliente = Cliente.query.filter(
             db.func.upper(Cliente.codigo_membresia) == codigo
         ).first()
@@ -1479,7 +1532,6 @@ def registrar_rutas(app):
             'hora': ahora.strftime('%d/%m/%Y %H:%M')
         })
 
-    # --- 9. CARGA DE LISTA DE CUMPLEAÑOS (AUTOGESTIÓN) ---
     @app.route('/fidelizacion/cumpleanos/invitados', methods=['POST'])
     def guardar_invitados_cumple():
         cliente_id = request.form.get('cliente_id')
@@ -1508,7 +1560,6 @@ def registrar_rutas(app):
     # --------------------------- RUTA PARA CUMPLEAÑEROS -------------------------------------------
     @app.route('/admin/cumpleanos', methods=['GET', 'POST'])
     def admin_cumpleanos():
-        # 1. Manejo del formulario de Configuración
         if request.method == 'POST':
             config_id = request.form.get('config_id')
             config = CumpleanosConfig.query.get(config_id) if config_id else CumpleanosConfig()
@@ -1543,7 +1594,6 @@ def registrar_rutas(app):
             flash('Configuración de cumpleaños actualizada correctamente.', 'success')
             return redirect(url_for('admin_cumpleanos'))
 
-        # 2. Cargar Configuración Actual y Eventos
         eventos = Evento.query.order_by(Evento.id.desc()).all()
         evento_actual = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
 
@@ -1562,7 +1612,6 @@ def registrar_rutas(app):
             db.session.add(config)
             db.session.commit()
 
-        # 3. Filtro por Evento
         q = request.args.get('q', '').strip()
         filtro_estado = request.args.get('estado', 'todos')
         evento_param = request.args.get('evento_id', '').strip()
@@ -1721,17 +1770,6 @@ def registrar_rutas(app):
             vence_texto=config.vence_el.strftime('%d/%m/%Y a las %H:%M hs')
         )
 
-    @app.route('/admin/lista-amigos/<int:pase_id>/reset-ingresos', methods=['POST'])
-    @login_required(roles=['admin', 'supervisor'])
-    def reset_ingresos_lista_amigos(pase_id):
-        pase = ListaAmigosPase.query.get_or_404(pase_id)
-        for amigo in pase.amigos:
-            amigo.ingresado = False
-            amigo.fecha_ingreso = None
-        db.session.commit()
-        flash(f'Ingresos de la lista {pase.codigo_qr} reseteados a 0.', 'warning')
-        return redirect(url_for('admin_lista_amigos'))
-
     @app.route('/cumpleanos/pdf/<codigo_qr>')
     def descargar_pdf_cumpleanos(codigo_qr):
         registro = CumpleanosRegistro.query.filter_by(codigo_qr=codigo_qr).first_or_404()
@@ -1817,7 +1855,7 @@ def registrar_rutas(app):
             mimetype='application/pdf'
         )
 
-# ==========================================
+    # ==========================================
     # 🎉 PASE VIP POR LISTA DE AMIGOS (/lista)
     # ==========================================
     def _obtener_evento_vigente_lista():
@@ -1928,7 +1966,6 @@ def registrar_rutas(app):
         if evento and evento.estado != 'activo':
             qr_vigente = False
 
-        # Generamos QR en base64 apuntando a la ruta de portero para facilitar escaneo móvil
         url_escaneo = url_for('portero_lista_amigos', codigo_qr=pase.codigo_qr, _external=True)
         qr_img = qrcode.make(url_escaneo)
         buf = io.BytesIO()
@@ -2018,7 +2055,7 @@ def registrar_rutas(app):
             ingresados_count=ingresados_count,
             faltan_ingresar=faltan_ingresar
         )
-    
+
     @app.route('/portero/cumpleanos', methods=['GET', 'POST'])
     @login_required(roles=['admin', 'supervisor', 'portero'])
     def portero_cumpleanos():
@@ -2112,6 +2149,17 @@ def registrar_rutas(app):
             buscar=buscar,
             evento_id=evento_id
         )
+
+    @app.route('/admin/lista-amigos/<int:pase_id>/reset-ingresos', methods=['POST'])
+    @login_required(roles=['admin', 'supervisor'])
+    def reset_ingresos_lista_amigos(pase_id):
+        pase = ListaAmigosPase.query.get_or_404(pase_id)
+        for amigo in pase.amigos:
+            amigo.ingresado = False
+            amigo.fecha_ingreso = None
+        db.session.commit()
+        flash(f'Ingresos de la lista {pase.codigo_qr} reseteados a 0.', 'warning')
+        return redirect(url_for('admin_lista_amigos'))
 
     @app.route('/admin/lista-amigos/<int:pase_id>/eliminar', methods=['POST'])
     @login_required(roles=['admin', 'supervisor'])
