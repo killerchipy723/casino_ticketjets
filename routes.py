@@ -1,4 +1,3 @@
-
 from flask import render_template, request, redirect, url_for, flash, session, jsonify, send_file, current_app, abort
 from extensions import db, mail
 from models import (
@@ -16,7 +15,7 @@ import io
 import base64
 import qrcode
 from sqlalchemy import func
-from reportlab.lib.pagesizes import letter
+from reportlab.lib.pagesizes import letter, A4, landscape
 from reportlab.pdfgen import canvas
 from reportlab.lib import colors
 from reportlab.lib.utils import ImageReader
@@ -27,7 +26,6 @@ import os
 import threading
 from flask_mail import Message
 from zoneinfo import ZoneInfo
-import calendar
 
 UPLOAD_FOLDER_SELFIES = os.path.join('static', 'uploads', 'selfies')
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
@@ -104,6 +102,119 @@ def cumple_en_rango(fecha_nac, fecha_inicio, fecha_fin):
 
 def archivo_permitido(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+
+# --- HELPERS DE RESUMEN RRPP Y EVENTOS ---
+def _calcular_resumen_rrpp_por_evento(evento_param):
+    """Calcula tickets, resumen por RRPP y totales generales según el filtro de evento."""
+    evento_param = (evento_param or '').strip()
+    eventos = Evento.query.order_by(Evento.fecha_inicio.desc()).all()
+    evento_activo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
+
+    evento_seleccionado = None
+    if evento_param == 'todos':
+        evento_id_filtro = 'todos'
+        etiqueta_evento = 'Todos los eventos'
+        tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
+    elif evento_param.isdigit():
+        evento_id_filtro = int(evento_param)
+        evento_seleccionado = Evento.query.get(evento_id_filtro)
+        etiqueta_evento = evento_seleccionado.nombre if evento_seleccionado else f'Evento #{evento_id_filtro}'
+        tickets = (
+            TicketQR.query
+            .filter_by(evento_id=evento_id_filtro)
+            .order_by(TicketQR.fecha_creacion.desc())
+            .all()
+        )
+    elif evento_activo:
+        evento_id_filtro = evento_activo.id
+        evento_seleccionado = evento_activo
+        etiqueta_evento = f"{evento_activo.nombre} (ACTUAL)"
+        tickets = (
+            TicketQR.query
+            .filter_by(evento_id=evento_activo.id)
+            .order_by(TicketQR.fecha_creacion.desc())
+            .all()
+        )
+    else:
+        evento_id_filtro = None
+        etiqueta_evento = 'Sin evento activo'
+        tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
+
+    resumen_map = {}
+    totales_rrpp = {
+        'tickets_total': 0,
+        'personas_emitidas': 0,
+        'personas_ingresadas': 0,
+        'pendientes': 0,
+        'canjeados': 0,
+        'parciales': 0,
+        'vencidos': 0,
+        'anulados': 0,
+    }
+
+    for t in tickets:
+        vid = t.vendedor_id
+        if vid not in resumen_map:
+            resumen_map[vid] = {
+                'vendedor_id': vid,
+                'nombre': t.vendedor.nombre_completo if t.vendedor else 'Sin asignar',
+                'username': t.vendedor.username if t.vendedor else '-',
+                'tickets_total': 0,
+                'personas_emitidas': 0,
+                'personas_ingresadas': 0,
+                'pendientes': 0,
+                'canjeados': 0,
+                'parciales': 0,
+                'vencidos': 0,
+                'anulados': 0,
+            }
+
+        item = resumen_map[vid]
+        emitidas = t.total_entradas or 0
+        ingresadas = t.entradas_usadas or 0
+
+        item['tickets_total'] += 1
+        item['personas_emitidas'] += emitidas
+        item['personas_ingresadas'] += ingresadas
+
+        totales_rrpp['tickets_total'] += 1
+        totales_rrpp['personas_emitidas'] += emitidas
+        totales_rrpp['personas_ingresadas'] += ingresadas
+
+        estado = (t.estado or 'pendiente').strip().lower()
+        if estado == 'pendiente':
+            item['pendientes'] += 1
+            totales_rrpp['pendientes'] += 1
+        elif estado == 'canjeado':
+            item['canjeados'] += 1
+            totales_rrpp['canjeados'] += 1
+        elif estado == 'parcial':
+            item['parciales'] += 1
+            totales_rrpp['parciales'] += 1
+        elif estado == 'vencido':
+            item['vencidos'] += 1
+            totales_rrpp['vencidos'] += 1
+        elif estado == 'anulado':
+            item['anulados'] += 1
+            totales_rrpp['anulados'] += 1
+
+    resumen_rrpp = sorted(
+        resumen_map.values(),
+        key=lambda x: (x['personas_ingresadas'], x['tickets_total']),
+        reverse=True
+    )
+
+    return {
+        'eventos': eventos,
+        'evento_activo': evento_activo,
+        'evento_id_filtro': evento_id_filtro,
+        'evento_seleccionado': evento_seleccionado,
+        'etiqueta_evento': etiqueta_evento,
+        'tickets': tickets,
+        'resumen_rrpp': resumen_rrpp,
+        'totales_rrpp': totales_rrpp,
+    }
 
 
 # --- HELPERS DE FIDELIZACIÓN ---
@@ -738,107 +849,191 @@ def registrar_rutas(app):
     @login_required(roles=['admin', 'supervisor'])
     def admin_dashboard():
         evento_param = (request.args.get('evento_id') or '').strip()
-        eventos = Evento.query.order_by(Evento.fecha_inicio.desc()).all()
-        evento_activo = Evento.query.filter_by(es_evento_actual=True, estado='activo').first()
-
-        if evento_param == 'todos':
-            evento_id_filtro = 'todos'
-            tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
-        elif evento_param.isdigit():
-            evento_id_filtro = int(evento_param)
-            tickets = (
-                TicketQR.query
-                .filter_by(evento_id=evento_id_filtro)
-                .order_by(TicketQR.fecha_creacion.desc())
-                .all()
-            )
-        elif evento_activo:
-            evento_id_filtro = evento_activo.id
-            tickets = (
-                TicketQR.query
-                .filter_by(evento_id=evento_activo.id)
-                .order_by(TicketQR.fecha_creacion.desc())
-                .all()
-            )
-        else:
-            evento_id_filtro = None
-            tickets = TicketQR.query.order_by(TicketQR.fecha_creacion.desc()).all()
-
+        datos = _calcular_resumen_rrpp_por_evento(evento_param)
         vendedores = Usuario.query.filter(Usuario.rol != 'admin').all()
-
-        resumen_map = {}
-        totales_rrpp = {
-            'tickets_total': 0,
-            'personas_emitidas': 0,
-            'personas_ingresadas': 0,
-            'pendientes': 0,
-            'canjeados': 0,
-            'parciales': 0,
-            'vencidos': 0,
-            'anulados': 0,
-        }
-
-        for t in tickets:
-            vid = t.vendedor_id
-            if vid not in resumen_map:
-                resumen_map[vid] = {
-                    'vendedor_id': vid,
-                    'nombre': t.vendedor.nombre_completo if t.vendedor else 'Sin asignar',
-                    'username': t.vendedor.username if t.vendedor else '-',
-                    'tickets_total': 0,
-                    'personas_emitidas': 0,
-                    'personas_ingresadas': 0,
-                    'pendientes': 0,
-                    'canjeados': 0,
-                    'parciales': 0,
-                    'vencidos': 0,
-                    'anulados': 0,
-                }
-
-            item = resumen_map[vid]
-            emitidas = t.total_entradas or 0
-            ingresadas = t.entradas_usadas or 0
-
-            item['tickets_total'] += 1
-            item['personas_emitidas'] += emitidas
-            item['personas_ingresadas'] += ingresadas
-
-            totales_rrpp['tickets_total'] += 1
-            totales_rrpp['personas_emitidas'] += emitidas
-            totales_rrpp['personas_ingresadas'] += ingresadas
-
-            estado = (t.estado or 'pendiente').strip().lower()
-            if estado == 'pendiente':
-                item['pendientes'] += 1
-                totales_rrpp['pendientes'] += 1
-            elif estado == 'canjeado':
-                item['canjeados'] += 1
-                totales_rrpp['canjeados'] += 1
-            elif estado == 'parcial':
-                item['parciales'] += 1
-                totales_rrpp['parciales'] += 1
-            elif estado == 'vencido':
-                item['vencidos'] += 1
-                totales_rrpp['vencidos'] += 1
-            elif estado == 'anulado':
-                item['anulados'] += 1
-                totales_rrpp['anulados'] += 1
-
-        resumen_rrpp = sorted(
-            resumen_map.values(),
-            key=lambda x: (x['personas_ingresadas'], x['tickets_total']),
-            reverse=True
-        )
 
         return render_template(
             'admin/dashboard_rrpp.html',
-            tickets=tickets,
+            tickets=datos['tickets'],
             vendedores=vendedores,
-            eventos=eventos,
-            evento_activo=evento_activo,
-            evento_id_filtro=evento_id_filtro,
-            resumen_rrpp=resumen_rrpp,
-            totales_rrpp=totales_rrpp
+            eventos=datos['eventos'],
+            evento_activo=datos['evento_activo'],
+            evento_id_filtro=datos['evento_id_filtro'],
+            resumen_rrpp=datos['resumen_rrpp'],
+            totales_rrpp=datos['totales_rrpp']
+        )
+
+    @app.route('/admin/resumen-rrpp/pdf', methods=['GET'])
+    @login_required(roles=['admin', 'supervisor'])
+    def exportar_resumen_rrpp_pdf():
+        evento_param = (request.args.get('evento_id') or '').strip()
+        datos = _calcular_resumen_rrpp_por_evento(evento_param)
+        resumen = datos['resumen_rrpp']
+        totales = datos['totales_rrpp']
+        etiqueta_evento = datos['etiqueta_evento']
+        evento_sel = datos['evento_seleccionado']
+
+        buffer = io.BytesIO()
+        page_size = landscape(A4)
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=page_size,
+            leftMargin=28,
+            rightMargin=28,
+            topMargin=26,
+            bottomMargin=26
+        )
+
+        styles = getSampleStyleSheet()
+        story = []
+
+        logo_path = os.path.join('static', 'images', 'anana_logo_transparente.png')
+        logo_flow = ""
+        if os.path.exists(logo_path):
+            try:
+                logo_flow = Image(logo_path, width=75, height=38)
+            except Exception:
+                logo_flow = ""
+
+        vigencia_txt = ""
+        if evento_sel and evento_sel.fecha_inicio and evento_sel.fecha_fin:
+            vigencia_txt = (
+                f" | Vigencia: {evento_sel.fecha_inicio.strftime('%d/%m/%Y %H:%M')} hs "
+                f"a {evento_sel.fecha_fin.strftime('%d/%m/%Y %H:%M')} hs"
+            )
+
+        info_text = Paragraph(
+            f"<b>ANANA CLUB — RESUMEN DE PASES POR RRPP</b><br/>"
+            f"<font size='9' color='#4A5568'>Filtro de Evento: <b>{etiqueta_evento}</b>{vigencia_txt} "
+            f"| Emitido: {ahora_argentina().strftime('%d/%m/%Y %H:%M')} hs</font>",
+            ParagraphStyle(
+                'EncTexto', parent=styles['Normal'],
+                fontName='Helvetica', fontSize=13,
+                textColor=colors.HexColor('#11131A'), leading=16
+            )
+        )
+
+        if logo_flow:
+            header_table = Table([[logo_flow, info_text]], colWidths=[90, page_size[0] - 146])
+            header_table.setStyle(TableStyle([
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 4),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 2),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ]))
+            story.append(header_table)
+        else:
+            story.append(info_text)
+
+        story.append(Spacer(1, 8))
+
+        encabezados = [
+            'RRPP / Emisor',
+            'Emitidos',
+            'Personas\n(Ing. / Tot.)',
+            'Canjeados',
+            'Parciales',
+            'Pendientes',
+            'Vencidos',
+            'Anulados',
+            'Efectividad'
+        ]
+
+        filas_tabla = [encabezados]
+
+        for r in resumen:
+            pct = (
+                round((r['personas_ingresadas'] / r['personas_emitidas']) * 100)
+                if r['personas_emitidas'] > 0 else 0
+            )
+            filas_tabla.append([
+                f"{r['nombre']}\n@{r['username']}",
+                str(r['tickets_total']),
+                f"{r['personas_ingresadas']} / {r['personas_emitidas']}",
+                str(r['canjeados']),
+                str(r['parciales']),
+                str(r['pendientes']),
+                str(r['vencidos']),
+                str(r['anulados']),
+                f"{pct}%"
+            ])
+
+        if not resumen:
+            filas_tabla.append([
+                'No hay pases emitidos por RRPP para el evento seleccionado.',
+                '-', '-', '-', '-', '-', '-', '-', '-'
+            ])
+        else:
+            pct_total = (
+                round((totales['personas_ingresadas'] / totales['personas_emitidas']) * 100)
+                if totales['personas_emitidas'] > 0 else 0
+            )
+            filas_tabla.append([
+                'TOTAL GENERAL',
+                str(totales['tickets_total']),
+                f"{totales['personas_ingresadas']} / {totales['personas_emitidas']}",
+                str(totales['canjeados']),
+                str(totales['parciales']),
+                str(totales['pendientes']),
+                str(totales['vencidos']),
+                str(totales['anulados']),
+                f"{pct_total}%"
+            ])
+
+        col_widths = [215, 65, 92, 70, 68, 72, 65, 65, 80]
+        tabla = Table(filas_tabla, colWidths=col_widths, repeatRows=1)
+
+        estilo_base = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#14161F')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor('#F5C84C')),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 8.5),
+            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+            ('ALIGN', (1, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
+            ('FONTSIZE', (0, 1), (-1, -1), 8.5),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -2 if resumen else -1), [
+                colors.HexColor('#FFFFFF'),
+                colors.HexColor('#F6F7FA')
+            ]),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
+            ('LINEABOVE', (0, 0), (-1, 0), 1.2, colors.HexColor('#D4AF37')),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            ('LEFTPADDING', (0, 0), (-1, -1), 6),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ]
+
+        if resumen:
+            fila_total_idx = len(filas_tabla) - 1
+            estilo_base.extend([
+                ('BACKGROUND', (0, fila_total_idx), (-1, fila_total_idx), colors.HexColor('#FFFBEB')),
+                ('TEXTCOLOR', (0, fila_total_idx), (-1, fila_total_idx), colors.HexColor('#11131A')),
+                ('FONTNAME', (0, fila_total_idx), (-1, fila_total_idx), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, fila_total_idx), (-1, fila_total_idx), 9),
+                ('LINEABOVE', (0, fila_total_idx), (-1, fila_total_idx), 1.5, colors.HexColor('#B4861E')),
+                ('LINEBELOW', (0, fila_total_idx), (-1, fila_total_idx), 1.5, colors.HexColor('#B4861E')),
+            ])
+        else:
+            estilo_base.append(('SPAN', (0, 1), (-1, 1)))
+            estilo_base.append(('ALIGN', (0, 1), (-1, 1), 'CENTER'))
+
+        tabla.setStyle(TableStyle(estilo_base))
+        story.append(tabla)
+
+        doc.build(story)
+        buffer.seek(0)
+
+        sufijo = evento_param if evento_param else (str(datos['evento_id_filtro']) if datos['evento_id_filtro'] else 'general')
+        nombre_archivo = f"Resumen_RRPP_{sufijo}_{ahora_argentina().strftime('%Y%m%d_%H%M')}.pdf"
+
+        return send_file(
+            buffer,
+            as_attachment=True,
+            download_name=nombre_archivo,
+            mimetype='application/pdf'
         )
 
     @app.route('/supervisor')

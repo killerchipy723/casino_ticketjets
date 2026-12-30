@@ -181,7 +181,7 @@
                 <button type="button" class="btn btn-sm btn-outline-warning fw-bold ms-auto">Desplegar / Ocultar</button>
             </div>
 
-            <form method="GET" action="/admin/dashboard" class="d-flex gap-2">
+            <form method="GET" action="/admin/dashboard" class="d-flex gap-2 align-items-center">
                 <select name="evento_id" class="form-select form-select-sm bg-dark text-white border-warning" onchange="this.form.submit()">
                     <option value="">-- Filtrar por Evento --</option>
                     <option value="todos" {% if evento_id_filtro == 'todos' %}selected{% endif %}>Todos los eventos</option>
@@ -191,6 +191,10 @@
                         </option>
                     {% endfor %}
                 </select>
+                <a href="{{ url_for('exportar_resumen_rrpp_pdf', evento_id=evento_id_filtro or '') }}"
+                   class="btn btn-gold btn-sm text-nowrap">
+                    📄 Exportar PDF
+                </a>
             </form>
         </div>
 
@@ -604,6 +608,3 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{{ url_for('static', filename='js/dashboard_rrpp.js') }}"></script>
 </body>
-</html>
-
-
